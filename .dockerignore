@@ -10,3 +10,9 @@ data/real
 data/synthetic
 storage
 eval/results
+models
+data/train
+data/valid
+data/test_*
+data/finetune
+data/.parsed
