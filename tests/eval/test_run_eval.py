@@ -1,11 +1,17 @@
 from decimal import Decimal
 from pathlib import Path
 
-from core.extraction.llm import FakeExtractor
+from core.extraction.llm import ExtractionInput, ExtractionResult, FakeExtractor
 from core.extraction.normalize import NormalizedLine
 from core.validation.engine import ValidationPolicy
 from eval.metrics import line_score, percentile, values_equal
-from eval.run_eval import README_TABLE_HEADER, evaluate, results_table, update_readme
+from eval.run_eval import (
+    README_TABLE_HEADER,
+    CachedExtractor,
+    evaluate,
+    results_table,
+    update_readme,
+)
 
 D = Decimal
 
@@ -78,3 +84,35 @@ def test_update_readme(tmp_path: Path) -> None:
     assert "_Last evaluation: second run_" in text
     assert "test run" not in text
     assert text.rstrip().endswith("## Next")
+
+
+def test_extraction_cache_replays_results(synthetic_dir: Path, tmp_path: Path) -> None:
+    calls = 0
+    inner = FakeExtractor(synthetic_dir)
+
+    class Counting:
+        name = inner.name
+
+        def extract(self, item: ExtractionInput) -> ExtractionResult:
+            nonlocal calls
+            calls += 1
+            return inner.extract(item)
+
+    cached = CachedExtractor(Counting(), tmp_path / "cache")
+    first, _ = evaluate(synthetic_dir, cached, None, policy=ValidationPolicy(), limit=4, workers=1)
+    second, _ = evaluate(synthetic_dir, cached, None, policy=ValidationPolicy(), limit=4, workers=1)
+    assert calls == 4
+    assert [r.status for r in first] == [r.status for r in second]
+    assert [r.header_accuracy for r in first] == [r.header_accuracy for r in second]
+
+
+def test_consumer_final_nif_equals_no_nif() -> None:
+    from dataclasses import replace
+
+    from core.extraction.normalize import NormalizedInvoice
+    from eval.metrics import critical_errors, header_score
+
+    truth = NormalizedInvoice(buyer_nif="999999990", gross_total=D("10.00"))
+    assert critical_errors(truth, replace(truth, buyer_nif=None)) == []
+    assert header_score(truth, replace(truth, buyer_nif=None)).wrong_fields == []
+    assert critical_errors(truth, replace(truth, buyer_nif="123456789")) == ["buyer_nif"]

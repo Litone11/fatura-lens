@@ -10,6 +10,7 @@ from decimal import Decimal
 from rapidfuzz import fuzz
 
 from core.extraction.normalize import NormalizedInvoice, NormalizedLine
+from core.nif import CONSUMIDOR_FINAL
 
 HEADER_FIELDS = (
     "supplier_nif",
@@ -66,11 +67,18 @@ class FieldScore:
         return self.correct / self.total if self.total else 1.0
 
 
+def _field(invoice: NormalizedInvoice, name: str) -> object:
+    value = getattr(invoice, name)
+    # 999999990 is the AT code for "no NIF given": the same as no buyer NIF (the
+    # validation rules treat them alike, and the stored value comes from the QR code)
+    return None if name == "buyer_nif" and value == CONSUMIDOR_FINAL else value
+
+
 def header_score(expected: NormalizedInvoice, actual: NormalizedInvoice) -> FieldScore:
     wrong = [
         name
         for name in HEADER_FIELDS
-        if not values_equal(getattr(expected, name), getattr(actual, name))
+        if not values_equal(_field(expected, name), _field(actual, name))
     ]
     return FieldScore(len(HEADER_FIELDS) - len(wrong), len(HEADER_FIELDS), wrong)
 
@@ -79,7 +87,7 @@ def critical_errors(expected: NormalizedInvoice, actual: NormalizedInvoice) -> l
     return [
         name
         for name in CRITICAL_FIELDS
-        if not values_equal(getattr(expected, name), getattr(actual, name))
+        if not values_equal(_field(expected, name), _field(actual, name))
     ]
 
 

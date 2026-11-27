@@ -16,7 +16,7 @@ import threading
 import time
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -28,6 +28,7 @@ from core.duplicates import DocumentKey, find_duplicates
 from core.extraction.llm import ExtractionError, ExtractionInput, ExtractionResult, Extractor
 from core.extraction.normalize import normalize
 from core.extraction.parsing import DocumentParser, ParsedDocument, ParsingError
+from core.extraction.schemas import ExtractedInvoice
 from core.qr.decoder import find_fiscal_qr
 from core.settings import Settings, get_settings
 from core.validation.engine import (
@@ -54,6 +55,7 @@ class DocResult:
     header_accuracy: float | None = None
     line_accuracy: float | None = None
     wrong_fields: list[str] = field(default_factory=list)
+    wrong_values: dict[str, list[str | None]] = field(default_factory=dict)  # [expected, read]
     critical_errors: list[str] = field(default_factory=list)
     failed_checks: list[str] = field(default_factory=list)
     latency_s: float = 0.0
@@ -81,6 +83,39 @@ class _Extracted:
     error: str | None
     parse_s: float = 0.0
     llm_s: float = 0.0
+    document_text: str | None = None
+
+
+class CachedExtractor:
+    """Stores extractions by document hash, so a change to the validation rules can be
+    re-scored without calling the model again (use one directory per model)."""
+
+    def __init__(self, inner: Extractor, cache_dir: Path) -> None:
+        self.inner = inner
+        self.name = inner.name
+        self.cache_dir = cache_dir
+        cache_dir.mkdir(parents=True, exist_ok=True)
+
+    def extract(self, item: ExtractionInput) -> ExtractionResult:
+        path = self.cache_dir / f"{item.sha256}.json"
+        if path.exists():
+            raw = json.loads(path.read_text())
+            invoice = ExtractedInvoice.model_validate(raw.pop("invoice"))
+            raw["cost_usd"] = Decimal(raw["cost_usd"])
+            return ExtractionResult(invoice=invoice, normalized=normalize(invoice), **raw)
+        result = self.inner.extract(item)
+        payload: dict[str, Any] = {
+            f.name: getattr(result, f.name)
+            for f in fields(result)
+            if f.name not in ("invoice", "normalized")
+        }
+        payload["invoice"] = result.invoice.model_dump(mode="json")
+        path.write_text(json.dumps(payload, default=str))
+        return result
+
+
+def _str(value: object) -> str | None:
+    return None if value is None else str(value)
 
 
 def _extract_one(
@@ -112,8 +147,19 @@ def _extract_one(
         extraction = extractor.extract(ExtractionInput(data, sha256_hex(data), truth.file, parsed))
     except ExtractionError as exc:
         error = str(exc)
-    llm_s = time.perf_counter() - t1
-    return _Extracted(truth, qr_payload, extraction, qr_s + parse_s + llm_s, error, parse_s, llm_s)
+    # the extractor's own timing, so cached extractions keep their original latency
+    llm_s = extraction.latency_ms / 1000 if extraction and extraction.latency_ms else 0.0
+    llm_s = llm_s or time.perf_counter() - t1
+    return _Extracted(
+        truth,
+        qr_payload,
+        extraction,
+        qr_s + parse_s + llm_s,
+        error,
+        parse_s,
+        llm_s,
+        parsed.markdown if parsed is not None else None,
+    )
 
 
 def evaluate(
@@ -175,13 +221,23 @@ def evaluate(
             header = header_score(expected, normalized)
             result.header_accuracy = header.accuracy
             result.wrong_fields = header.wrong_fields
+            result.wrong_values = {
+                name: [_str(getattr(expected, name)), _str(getattr(normalized, name))]
+                for name in header.wrong_fields
+            }
             result.line_accuracy = line_score(expected.lines, normalized.lines).accuracy
             result.critical_errors = critical_errors(expected, normalized)
             result.cost_usd = float(item.extraction.cost_usd)
             result.input_tokens = item.extraction.input_tokens + item.extraction.cache_read_tokens
             result.output_tokens = item.extraction.output_tokens
 
-        ctx = make_context(item.qr_payload, normalized, today=today, policy=policy)
+        ctx = make_context(
+            item.qr_payload,
+            normalized,
+            today=today,
+            policy=policy,
+            document_text=item.document_text,
+        )
         supplier_nif = (
             ctx.qr.issuer_nif if ctx.qr else (normalized.supplier_nif if normalized else None)
         )
@@ -369,6 +425,9 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--local-mode", choices=["constrained", "schema_prompt", "plain"],
                     default=None, help="local: how the output format is enforced")  # fmt: skip
     ap.add_argument("--fake-error-rate", type=float, default=None)
+    ap.add_argument("--extraction-cache", type=Path, default=None,
+                    help="store extractions here (one directory per model) to re-score "
+                    "validation changes without calling the model again")  # fmt: skip
     ap.add_argument("--model", default=None)
     ap.add_argument("--effort", default=None)
     ap.add_argument("--limit", type=int, default=None)
@@ -406,6 +465,8 @@ def main(argv: list[str] | None = None) -> None:
         None if str(args.parse_cache) == "none" else (args.parse_cache or args.data / ".parsed")
     )
     extractor, parser = build(args.provider, parser_name, settings, args.data, cache_dir)
+    if args.extraction_cache:
+        extractor = CachedExtractor(extractor, args.extraction_cache)
 
     results, summary = evaluate(
         args.data, extractor, parser, limit=args.limit, workers=args.workers,
