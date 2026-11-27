@@ -7,12 +7,12 @@ fine_tune_type: lora
 mask_prompt: true          # learn only the JSON answer, not the document
 num_layers: -1             # adapt every transformer layer
 batch_size: 4
-iters: 1000                # ~2 epochs over 2000 examples
+iters: 600                 # ~2.3 epochs over ~1050 examples (batch 4)
 learning_rate: 1.0e-4
 lr_schedule:
   name: cosine_decay
-  warmup: 50
-  arguments: [1.0e-4, 1000, 1.0e-6]
+  warmup: 30
+  arguments: [1.0e-4, 600, 1.0e-6]
 lora_parameters:
   rank: 16
   scale: 20.0
@@ -20,8 +20,8 @@ lora_parameters:
 max_seq_length: 2560
 grad_checkpoint: true
 steps_per_report: 20
-steps_per_eval: 200
+steps_per_eval: 100
 val_batches: 25
-save_every: 200
+save_every: 100
 adapter_path: models/faturalens-qwen3-1.7b-lora
 seed: 0
