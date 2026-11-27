@@ -68,6 +68,7 @@ class ValidationContext:
     policy: ValidationPolicy = field(default_factory=ValidationPolicy)
     supplier_history: SupplierHistory | None = None
     duplicates: list[DuplicateMatch] = field(default_factory=list)
+    document_text: str | None = None  # parsed text the LLM read (for grounding checks)
 
     @property
     def line_count(self) -> int:
@@ -83,6 +84,7 @@ def make_context(
     vat: VatTable | None = None,
     supplier_history: SupplierHistory | None = None,
     duplicates: list[DuplicateMatch] | None = None,
+    document_text: str | None = None,
 ) -> ValidationContext:
     """Build a context, parsing the QR payload (a parse failure is recorded, not raised)."""
     qr: FiscalQR | None = None
@@ -102,6 +104,7 @@ def make_context(
         policy=policy or get_policy(),
         supplier_history=supplier_history,
         duplicates=duplicates or [],
+        document_text=document_text,
     )
 
 

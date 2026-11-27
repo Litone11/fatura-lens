@@ -83,14 +83,28 @@ def synthetic_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 class StubParser:
-    """Fast stand-in for Docling in pipeline/API tests (the fake extractor ignores text)."""
+    """Fast stand-in for Docling in pipeline/API tests. The fake extractor ignores the
+    text; it only carries the printed total (from the ground truth, matched by hash) so
+    the grounding check sees what Docling would have read."""
 
     name = "stub"
 
+    def __init__(self, ground_truth_dir: Path | None = None) -> None:
+        import json
+
+        self._totals: dict[str, str] = {}
+        for path in ground_truth_dir.glob("*.json") if ground_truth_dir else []:
+            doc = json.loads(path.read_text())
+            if isinstance(doc, dict) and "sha256" in doc and "extraction" in doc:
+                self._totals[doc["sha256"]] = str(doc["extraction"].get("gross_total"))
+
     def parse(self, data: bytes, filename: str = "document") -> ParsedDocument:
+        from core.documents import sha256_hex
         from core.extraction.parsing import ParsedDocument, TextBox
 
-        return ParsedDocument("stub text", 1, "stub", [TextBox(1, "Total", 0.6, 0.5, 0.9, 0.53)])
+        total = self._totals.get(sha256_hex(data))
+        text = f"| Total | {total} |" if total else "stub text"
+        return ParsedDocument(text, 1, "stub", [TextBox(1, "Total", 0.6, 0.5, 0.9, 0.53)])
 
 
 def pipeline_deps(synthetic_dir: Path, storage_dir: Path, **policy: object) -> PipelineDeps:
@@ -102,7 +116,7 @@ def pipeline_deps(synthetic_dir: Path, storage_dir: Path, **policy: object) -> P
     from worker.pipeline import PipelineDeps
 
     return PipelineDeps(
-        parser=StubParser(),
+        parser=StubParser(synthetic_dir),
         extractor=FakeExtractor(synthetic_dir),
         storage=Storage(storage_dir),
         # disable the statistical outlier check so expectations are deterministic

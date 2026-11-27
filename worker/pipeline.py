@@ -150,6 +150,7 @@ def _run(session: Session, invoice: Invoice, deps: PipelineDeps) -> InvoiceStatu
         extraction.normalized if extraction else None,
         today=deps.today or date.today(),
         policy=deps.policy or get_policy(),
+        document_text=parsed.markdown if parsed is not None else None,
     )
     _apply_header(session, invoice, ctx.qr, extraction.normalized if extraction else None)
     session.flush()

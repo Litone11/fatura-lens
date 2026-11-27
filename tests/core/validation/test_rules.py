@@ -204,6 +204,18 @@ def test_required_fields() -> None:
     assert "extract.required_fields" in failed(report)
 
 
+def test_gross_total_must_be_printed() -> None:
+    printed = "| Total | 133,60 € |\n| IVA | 23,60 |"
+    assert "extract.gross_total_in_document" not in failed(validate(document_text=printed))
+    # a model that writes net + VAT instead of a (different) printed total is caught
+    report = validate(document_text="| Total | 135,60 € |\n| IVA | 23,60 |")
+    assert "extract.gross_total_in_document" in failed(report)
+    assert not report.auto_approve
+    # not applicable without parsed text
+    names = {r.check_name for r in validate().results}
+    assert "extract.gross_total_in_document" not in names
+
+
 def test_no_extraction() -> None:
     assert "extract.available" in failed(validate(extracted=None))
 

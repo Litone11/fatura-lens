@@ -17,6 +17,7 @@ from datetime import date
 from decimal import Decimal
 
 from core.anomalies import amount_outlier
+from core.extraction.grounding import amount_is_printed
 from core.nif import CONSUMIDOR_FINAL, is_valid_nif
 from core.qr.schema import FiscalQR, FiscalRegion
 from core.validation.engine import Rule, ValidationContext
@@ -226,6 +227,24 @@ def extract_required(ctx: ValidationContext) -> Iterator[CheckResult]:
             actual=ex.supplier_nif,
             field="supplier_nif",
         )
+
+
+def extract_grounded(ctx: ValidationContext) -> Iterator[CheckResult]:
+    """The reported gross total must be printed in the document text. A model that
+    computes net + VAT instead of reading a (wrong) printed total would otherwise agree
+    with the QR code and slip through. Not applicable without parsed text."""
+    ex, text = ctx.extracted, ctx.document_text
+    if ex is None or ex.gross_total is None or not (text and text.strip()):
+        return
+    printed = amount_is_printed(ex.gross_total, text)
+    yield _check(
+        "extract.gross_total_in_document",
+        printed,
+        E,
+        actual=ex.gross_total,
+        field="gross_total",
+        message=None if printed else "the reported total does not appear in the document text",
+    )
 
 
 # --------------------------------------------------------------------------- QR vs LLM
@@ -505,6 +524,7 @@ DEFAULT_RULES: tuple[Rule, ...] = (
     qr_vat_rates,
     date_not_future,
     extract_required,
+    extract_grounded,
     cross_fields,
     cross_vat_breakdown,
     arith_lines,
