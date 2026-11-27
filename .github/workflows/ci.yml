@@ -54,6 +54,11 @@ jobs:
       - run: uv sync --frozen
       - run: uv run alembic upgrade head
       - run: uv run pytest -m "not parsing and not llm" --cov --cov-report=term-missing
+      - name: Evaluation smoke test (offline, simulated LLM errors)
+        run: |
+          uv run python -m eval.generator --n 120 --seed 1 --out "$RUNNER_TEMP/synthetic"
+          uv run python -m eval.run_eval --data "$RUNNER_TEMP/synthetic" --provider fake \
+            --fake-error-rate 0.1 --out "$RUNNER_TEMP/results" --fail-on-false-approvals
 
   docker:
     runs-on: ubuntu-latest

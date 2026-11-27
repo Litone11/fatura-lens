@@ -33,10 +33,6 @@ def _s(value: object) -> str | None:
     return str(value)
 
 
-def _money(value: Decimal) -> Decimal:
-    return value.quantize(Decimal("0.01"))
-
-
 def _close(a: Decimal | None, b: Decimal | None, tol: Decimal) -> bool:
     return a is not None and b is not None and abs(a - b) <= tol
 
@@ -481,17 +477,18 @@ def anomalies(ctx: ValidationContext) -> Iterator[CheckResult]:
     result = amount_outlier(
         amount,
         history.gross_totals,
-        k=policy.mad_multiplier,
-        min_relative_spread=policy.min_relative_spread,
+        z_threshold=policy.z_threshold,
+        min_log_spread=policy.min_log_spread,
     )
     yield _check(
         "anomaly.amount_outlier",
         not result.is_outlier,
         W,
-        expected=f"{_money(result.lower)} – {_money(result.upper)}",
+        expected=f"{result.lower} – {result.upper}",
         actual=amount,
         field="gross_total",
-        message=f"far from this supplier's usual amount (median {_money(result.median)})"
+        message=f"far from this supplier's usual amount (median {result.median}, "
+        f"z={result.z_score})"
         if result.is_outlier
         else None,
     )

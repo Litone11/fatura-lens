@@ -4,12 +4,17 @@ from __future__ import annotations
 
 import hashlib
 import io
+import threading
 
 import pypdfium2 as pdfium
 from PIL import Image, ImageOps
 
 PDF_MAGIC = b"%PDF"
 SUPPORTED_IMAGE_FORMATS = {"PNG", "JPEG", "TIFF", "BMP", "WEBP"}
+
+# PDFium is not thread-safe: every call into pypdfium2 must hold this lock
+# (FastAPI runs sync endpoints in a thread pool; the evaluation uses threads too).
+PDFIUM_LOCK = threading.RLock()
 
 
 class UnsupportedDocumentError(ValueError):
@@ -40,11 +45,12 @@ def media_type(data: bytes) -> str:
 
 def page_count(data: bytes) -> int:
     if is_pdf(data):
-        pdf = pdfium.PdfDocument(data)
-        try:
-            return len(pdf)
-        finally:
-            pdf.close()
+        with PDFIUM_LOCK:
+            pdf = pdfium.PdfDocument(data)
+            try:
+                return len(pdf)
+            finally:
+                pdf.close()
     with Image.open(io.BytesIO(data)) as img:
         return getattr(img, "n_frames", 1)
 
@@ -66,17 +72,18 @@ def load_page_images(
 
 
 def _render_pdf(data: bytes, dpi: int, max_pages: int | None) -> list[Image.Image]:
-    pdf = pdfium.PdfDocument(data)
-    try:
-        count = len(pdf) if max_pages is None else min(len(pdf), max_pages)
-        images = []
-        for index in range(count):
-            page = pdf[index]
-            try:
-                bitmap = page.render(scale=dpi / 72)
-                images.append(bitmap.to_pil().convert("RGB"))
-            finally:
-                page.close()
-        return images
-    finally:
-        pdf.close()
+    with PDFIUM_LOCK:
+        pdf = pdfium.PdfDocument(data)
+        try:
+            count = len(pdf) if max_pages is None else min(len(pdf), max_pages)
+            images = []
+            for index in range(count):
+                page = pdf[index]
+                try:
+                    bitmap = page.render(scale=dpi / 72)
+                    images.append(bitmap.to_pil().convert("RGB"))
+                finally:
+                    page.close()
+            return images
+        finally:
+            pdf.close()

@@ -33,4 +33,7 @@ eval-data:
 	uv run python -m eval.generator --n 500 --seed 42 --out data/synthetic
 
 eval:
-	uv run python -m eval.run_eval --data data/synthetic --provider fake
+	uv run python -m eval.run_eval --data data/synthetic --provider fake --fake-error-rate 0.05
+
+eval-real:
+	uv run python -m eval.run_eval --data data/synthetic --provider anthropic --limit 20 --max-cost 2

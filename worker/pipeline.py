@@ -31,6 +31,7 @@ from core.storage import Storage
 from core.validation.engine import (
     ValidationPolicy,
     ValidationReport,
+    decide,
     get_policy,
     make_context,
     run_validation,
@@ -289,14 +290,12 @@ def _store_validation(invoice: Invoice, report: ValidationReport) -> None:
 def _decide(
     invoice: Invoice, report: ValidationReport, duplicates: list[DuplicateMatch]
 ) -> InvoiceStatus:
-    exact = [d for d in duplicates if d.exact]
-    if exact:
-        invoice.status = InvoiceStatus.DUPLICATE
-        invoice.duplicate_of_id = exact[0].invoice_id
-        invoice.review_tasks.append(ReviewTask(reason=f"Duplicate: {exact[0].reason}"))
-    elif report.auto_approve:
-        invoice.status = InvoiceStatus.AUTO_APPROVED
-    else:
-        invoice.status = InvoiceStatus.NEEDS_REVIEW
+    decision = decide(report, duplicates)
+    invoice.status = InvoiceStatus(decision)
+    if decision == "duplicate":
+        original = next(d for d in duplicates if d.exact)
+        invoice.duplicate_of_id = original.invoice_id
+        invoice.review_tasks.append(ReviewTask(reason=f"Duplicate: {original.reason}"))
+    elif decision == "needs_review":
         invoice.review_tasks.append(ReviewTask(reason=report.summary()))
     return invoice.status

@@ -8,6 +8,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from typing import Literal
 
 import yaml
 from pydantic import BaseModel, Field
@@ -29,8 +30,8 @@ class DuplicatePolicy(BaseModel):
 
 class AnomalyPolicy(BaseModel):
     min_history: int = 5
-    mad_multiplier: Decimal = Decimal(6)
-    min_relative_spread: Decimal = Decimal("0.10")
+    z_threshold: float = 3.5
+    min_log_spread: float = 0.10
 
 
 class ValidationPolicy(BaseModel):
@@ -148,3 +149,13 @@ def run_validation(ctx: ValidationContext, rules: Iterable[Rule] | None = None) 
                 result = replace(result, severity=overrides[result.check_name])
             results.append(result)
     return ValidationReport(results, set(ctx.policy.blocking_severities))
+
+
+Decision = Literal["duplicate", "auto_approved", "needs_review"]
+
+
+def decide(report: ValidationReport, duplicates: list[DuplicateMatch]) -> Decision:
+    """Final routing of a processed document (shared by the pipeline and the evaluation)."""
+    if any(d.exact for d in duplicates):
+        return "duplicate"
+    return "auto_approved" if report.auto_approve else "needs_review"

@@ -93,5 +93,9 @@ def test_fixed_fee_supplier_tolerates_small_changes() -> None:
 
 
 def test_amount_outlier_requires_history() -> None:
-    with pytest.raises(ValueError, match="empty"):
+    with pytest.raises(ValueError, match="no positive amounts"):
         amount_outlier(D("1"), [])
+
+
+def test_credit_notes_never_flagged() -> None:
+    assert not amount_outlier(D("-50"), [D("100")] * 6).is_outlier
