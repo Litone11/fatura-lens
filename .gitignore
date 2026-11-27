@@ -26,10 +26,9 @@ data/synthetic/*
 storage/*
 !storage/.gitkeep
 
-# Evaluation outputs (keep only the summary markdown)
+# Evaluation outputs (local artefacts)
 eval/results/*
 !eval/results/.gitkeep
-!eval/results/*.md
 
 # OS / editors
 .DS_Store

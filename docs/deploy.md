@@ -72,6 +72,7 @@ the HMAC-SHA256 of the raw body with `WEBHOOK_SECRET`:
 
 ```python
 import hashlib, hmac
+
 expected = "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
 assert hmac.compare_digest(expected, request.headers["X-FaturaLens-Signature"])
 ```
