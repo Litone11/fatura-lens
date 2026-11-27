@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.hypothesis/
+.coverage
+coverage.xml
+htmlcov/
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+
+# Data — never commit real invoices
+data/real/*
+!data/real/.gitkeep
+data/synthetic/*
+!data/synthetic/.gitkeep
+
+# Uploaded files (runtime storage)
+storage/*
+!storage/.gitkeep
+
+# Evaluation outputs (keep only the summary markdown)
+eval/results/*
+!eval/results/.gitkeep
+!eval/results/*.md
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
