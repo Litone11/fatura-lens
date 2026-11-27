@@ -91,6 +91,11 @@ markers = [
     "llm: calls a real LLM API (costs money; opt-in with -m llm)",
     "slow: slow tests",
 ]
+filterwarnings = [
+    "ignore::DeprecationWarning:docling.*",
+    "ignore::SyntaxWarning",
+    "ignore::UserWarning:torch.*",
+]
 
 [tool.coverage.run]
 source = ["api", "core", "db", "worker", "eval"]
