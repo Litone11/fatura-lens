@@ -296,6 +296,8 @@ The system labels its own training data: every auto-approved invoice passed the 
 
 **Later:** SAF-T (PT) export, e-mail inbox ingestion, multi-tenant accounts, supplier-name check against the name already known for each NIF, fine-tuning on real approved invoices.
 
+Known issues, review-UI improvements and new feature ideas, with where to start in the code: [docs/roadmap.md](docs/roadmap.md).
+
 ---
 
 ## Design decisions
