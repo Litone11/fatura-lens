@@ -17,7 +17,7 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.0
         with:
           enable-cache: true
-      - run: uv sync --frozen --group ui
+      - run: uv sync --frozen
       - run: uv run ruff format --check .
       - run: uv run ruff check .
       - run: uv run mypy .
@@ -51,7 +51,7 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.0
         with:
           enable-cache: true
-      - run: uv sync --frozen --group ui
+      - run: uv sync --frozen
       - run: uv run alembic upgrade head
       - run: uv run pytest -m "not parsing and not llm" --cov --cov-report=term-missing
       - name: Evaluation smoke test (offline, simulated LLM errors)
@@ -74,11 +74,3 @@ jobs:
           push: false
           cache-from: type=gha,scope=api
           cache-to: type=gha,mode=max,scope=api
-      - name: Build ui image
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          target: ui
-          push: false
-          cache-from: type=gha,scope=ui
-          cache-to: type=gha,mode=max,scope=ui

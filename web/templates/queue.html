@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon, badge %}
+{% block title %}Revisão{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Revisão</h1>
+    <p>Faturas em que algum valor não confere com o QR code, ou que podem estar repetidas. Ficam por ordem de chegada.</p>
+  </div>
+  {% if items %}
+  <div class="page-actions">
+    <a class="button button--primary" href="/revisao/seguinte">Começar a rever{{ icon("chevron-right") }}</a>
+  </div>
+  {% endif %}
+</div>
+
+<div class="panel">
+  {% if items %}
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Fornecedor</th>
+          <th>Número</th>
+          <th class="num">Total</th>
+          <th>O que não confere</th>
+          <th class="hide-sm">Recebida</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in items %}
+        {% set inv = item.invoice %}
+        <tr data-href="/faturas/{{ inv.id }}?fila=1">
+          <td>
+            <div class="supplier">
+              <a href="/faturas/{{ inv.id }}?fila=1">{{ (inv.supplier.name or inv.supplier.nif) if inv.supplier else (inv.original_filename or 'Fatura #' ~ inv.id) }}</a>
+              {% if inv.supplier and inv.supplier.name %}<small>NIF {{ inv.supplier.nif }}</small>{% endif %}
+            </div>
+          </td>
+          <td class="nowrap">{{ inv.doc_number or "—" }}</td>
+          <td class="num">{{ inv.gross_total|eur }}</td>
+          <td>
+            {% if inv.status == "duplicate" %}{{ badge(inv.status) }}{% endif %}
+            {% for name in item.problems[:2] %}<div class="problems">{{ name|check_title }}</div>{% endfor %}
+            {% if item.problems|length > 2 %}<div class="problems">e mais {{ item.problems|length - 2 }}</div>{% endif %}
+          </td>
+          <td class="hide-sm muted nowrap" title="{{ inv.created_at|pt_datetime }}">{{ inv.created_at|ago }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty">
+    <h2>Nada para rever</h2>
+    <p>Todas as faturas carregadas conferem com o QR code ou já foram decididas.</p>
+    <a class="button" href="/carregar">{{ icon("upload") }}Carregar faturas</a>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

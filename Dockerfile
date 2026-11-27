@@ -1,5 +1,6 @@
 # syntax=docker/dockerfile:1.7
-# Multi-target image: `api` (FastAPI + tests + eval tooling), `worker` (adds Docling) and `ui`.
+# Multi-target image: `api` (REST API + review website + tests + eval tooling) and `worker`
+# (adds Docling).
 
 FROM python:3.12-slim AS base
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -18,7 +19,7 @@ COPY pyproject.toml uv.lock ./
 
 FROM base AS api
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-install-project --no-default-groups --group dev --group eval --group ui
+    uv sync --frozen --no-install-project --no-default-groups --group dev --group eval
 COPY . .
 EXPOSE 8000
 CMD ["sh", "-c", "alembic upgrade head && uvicorn api.main:app --host 0.0.0.0 --port 8000"]
@@ -34,10 +35,3 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 RUN docling-tools models download || echo "docling model prefetch skipped"
 COPY . .
 CMD ["python", "-m", "worker.main"]
-
-FROM base AS ui
-RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-install-project --no-default-groups --group ui
-COPY . .
-EXPOSE 8501
-CMD ["streamlit", "run", "ui/app.py", "--server.port=8501", "--server.address=0.0.0.0", "--server.headless=true"]

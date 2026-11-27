@@ -11,16 +11,10 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from api.deps import Enqueue, get_enqueue, get_storage
+from api.intake import IntakeError, ingest, max_upload_bytes
 from api.schemas import InvoiceDetail, InvoiceList, InvoiceSummary, TextBoxOut, UploadResult
-from core.documents import (
-    UnsupportedDocumentError,
-    load_page_images,
-    media_type,
-    page_count,
-    sha256_hex,
-)
+from core.documents import load_page_images, page_count
 from core.qr.parser import QRParseError, parse_qr
-from core.settings import get_settings
 from core.storage import Storage
 from db import repository
 from db.models import Invoice, InvoiceStatus, Severity, Supplier, ValidationResult
@@ -140,43 +134,30 @@ async def upload_invoices(
     enqueue: EnqueueDep,
     files: Annotated[list[UploadFile], File(description="PDF or image files")],
 ) -> list[UploadResult]:
-    limit = get_settings().max_upload_mb * 1024 * 1024
+    limit = max_upload_bytes()
     results: list[UploadResult] = []
     to_enqueue: list[int] = []
     for upload in files:
         data = await upload.read(limit + 1)
-        if len(data) > limit:
-            raise HTTPException(
-                status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, f"{upload.filename}: file too large"
-            )
         try:
-            kind = media_type(data)
-        except UnsupportedDocumentError as exc:
-            raise HTTPException(
-                status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, f"{upload.filename}: {exc}"
-            ) from exc
-        sha = sha256_hex(data)
-        existing = repository.find_by_sha(session, sha)
-        if existing is not None:
-            results.append(
-                UploadResult(
-                    id=existing.id,
-                    filename=upload.filename,
-                    status=existing.status,
-                    already_uploaded=True,
-                )
+            intake = ingest(session, storage, upload.filename, data)
+        except IntakeError as exc:
+            code = (
+                status.HTTP_413_REQUEST_ENTITY_TOO_LARGE
+                if exc.kind == "too_large"
+                else status.HTTP_415_UNSUPPORTED_MEDIA_TYPE
             )
-            continue
-        invoice = Invoice(
-            source_file=storage.save(data, kind),
-            original_filename=(upload.filename or "")[:255] or None,
-            media_type=kind,
-            file_sha256=sha,
+            raise HTTPException(code, f"{upload.filename}: {exc}") from exc
+        if not intake.already_uploaded:
+            to_enqueue.append(intake.invoice.id)
+        results.append(
+            UploadResult(
+                id=intake.invoice.id,
+                filename=upload.filename,
+                status=intake.invoice.status,
+                already_uploaded=intake.already_uploaded,
+            )
         )
-        session.add(invoice)
-        session.flush()
-        to_enqueue.append(invoice.id)
-        results.append(UploadResult(id=invoice.id, filename=upload.filename, status=invoice.status))
     session.commit()
     for invoice_id in to_enqueue:
         enqueue(invoice_id)

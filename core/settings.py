@@ -49,10 +49,14 @@ class Settings(BaseSettings):
     vat_rates_config: Path = Path("config/vat_rates.yaml")
     llm_pricing_config: Path = Path("config/llm_pricing.yaml")
 
-    # API / UI
+    # API / website
     api_key: SecretStr | None = None
-    api_url: str = "http://localhost:8000"
     max_upload_mb: int = 20
+    # Signs the website session cookie. Unset: a random key per process (dev only:
+    # everyone is logged out on restart).
+    secret_key: SecretStr | None = None
+    session_https_only: bool = False
+    session_max_age_hours: int = 12
 
     # ERP webhook
     webhook_url: str | None = None

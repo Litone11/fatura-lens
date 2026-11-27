@@ -1,0 +1,21 @@
+{% from "macros.html" import icon, flashes_list %}
+<!doctype html>
+<html lang="pt-PT">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{% endblock %} | FaturaLens</title>
+  <link rel="icon" href="{{ asset('favicon.svg') }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ asset('app.css') }}">
+</head>
+<body>
+{% include "_sprite.html" %}
+<main class="auth">
+  <div class="auth-card">
+    <a class="brand" href="/painel">{% include "_logo.html" %}<span>FaturaLens</span></a>
+    {{ flashes_list(flashes) }}
+    {% block content %}{% endblock %}
+  </div>
+</main>
+</body>
+</html>

@@ -1,0 +1,31 @@
+{% extends "auth_base.html" %}
+{% block title %}Criar a primeira conta{% endblock %}
+{% block content %}
+<div>
+  <h1>Criar a primeira conta</h1>
+  <p>Ainda não existe nenhuma conta. Esta será a de administração; as revisões ficam registadas com o seu nome.</p>
+</div>
+<form class="auth-form" method="post" action="/configurar">
+  {% if error %}<div class="flash flash--bad" role="alert">{{ icon("alert") }}<span>{{ error }}</span></div>{% endif %}
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="field">
+    <label for="name">Nome</label>
+    <input class="input" id="name" name="name" autocomplete="name" required value="{{ name }}" autofocus>
+  </div>
+  <div class="field">
+    <label for="email">E-mail</label>
+    <input class="input" id="email" name="email" type="email" autocomplete="username" required value="{{ email }}">
+  </div>
+  <div class="field">
+    <label for="password">Palavra-passe</label>
+    <input class="input" id="password" name="password" type="password" autocomplete="new-password" minlength="10" required aria-describedby="password-hint">
+    <span class="hint" id="password-hint">Pelo menos 10 caracteres.</span>
+  </div>
+  <div class="field">
+    <label for="confirm">Repetir a palavra-passe</label>
+    <input class="input" id="confirm" name="confirm" type="password" autocomplete="new-password" minlength="10" required>
+  </div>
+  <button class="button button--primary" type="submit">Criar conta e entrar</button>
+</form>
+<p class="auth-foot">Outras contas criam-se no servidor com <code>make user</code>.</p>
+{% endblock %}

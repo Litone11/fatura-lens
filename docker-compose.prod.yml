@@ -1,7 +1,7 @@
 # Production overrides:
 #   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
-# Only Caddy is exposed (80/443, automatic TLS). Postgres, Redis, the API and the UI
-# stay on the internal network. See docs/deploy.md.
+# Only Caddy is exposed (80/443, automatic TLS). Postgres, Redis and the API (which also
+# serves the review website) stay on the internal network. See docs/deploy.md.
 services:
   db:
     ports: !reset []
@@ -22,6 +22,8 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://fatura:${POSTGRES_PASSWORD}@db:5432/fatura
       API_KEY: ${API_KEY:?set API_KEY in .env}
+      SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY in .env}
+      SESSION_HTTPS_ONLY: "true"
     volumes: !override
       - ./storage:/app/storage
 
@@ -32,13 +34,6 @@ services:
     volumes: !override
       - ./storage:/app/storage
 
-  ui:
-    ports: !reset []
-    restart: unless-stopped
-    environment:
-      API_URL: http://api:8000
-      API_KEY: ${API_KEY}
-
   caddy:
     image: caddy:2
     restart: unless-stopped
@@ -47,15 +42,12 @@ services:
       - "443:443"
     environment:
       DOMAIN: ${DOMAIN:?set DOMAIN in .env}
-      UI_USER: ${UI_USER:-review}
-      UI_PASSWORD_HASH: ${UI_PASSWORD_HASH:?set UI_PASSWORD_HASH (caddy hash-password)}
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
       - api
-      - ui
 
 volumes:
   redisdata:

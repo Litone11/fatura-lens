@@ -1,0 +1,26 @@
+{% macro icon(name, cls="") -%}
+<svg class="icon {{ cls }}{% if name == 'spinner' %} icon--spin{% endif %}" aria-hidden="true"><use href="#i-{{ name }}"/></svg>
+{%- endmacro %}
+
+{% macro badge(status, long=false) -%}
+{% set s = status_info(status) %}
+<span class="badge badge--{{ s.tone }}">{{ icon(s.icon) }}{{ s.label if long else s.short }}</span>
+{%- endmacro %}
+
+{% macro supplier_cell(item, href=none) -%}
+<div class="supplier">
+  {% set label = item.supplier_name or item.supplier_nif or item.original_filename or ('Fatura #' ~ item.id) %}
+  {% if href %}<a href="{{ href }}">{{ label }}</a>{% else %}<strong>{{ label }}</strong>{% endif %}
+  {% if item.supplier_name and item.supplier_nif %}<small>NIF {{ item.supplier_nif }}</small>{% endif %}
+</div>
+{%- endmacro %}
+
+{% macro flashes_list(items) -%}
+{% if items %}
+<div class="flashes">
+  {% for tone, text in items %}
+  <div class="flash flash--{{ tone }}" role="status">{{ icon('alert' if tone == 'bad' else ('info' if tone == 'info' else 'check')) }}<span>{{ text }}</span></div>
+  {% endfor %}
+</div>
+{% endif %}
+{%- endmacro %}

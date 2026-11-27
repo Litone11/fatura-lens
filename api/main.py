@@ -11,6 +11,7 @@ from sqlalchemy import text
 from api.deps import require_api_key
 from api.routes import export, invoices, review, stats
 from db.session import get_engine
+from web.app import install as install_website
 from worker.queue import get_redis
 
 log = logging.getLogger(__name__)
@@ -27,6 +28,7 @@ app.include_router(invoices.router, dependencies=_auth)
 app.include_router(review.router, dependencies=_auth)
 app.include_router(stats.router, dependencies=_auth)
 app.include_router(export.router, dependencies=_auth)
+install_website(app)  # the review website: /painel, /faturas, /revisao, /carregar
 
 
 class Health(BaseModel):

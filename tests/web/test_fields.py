@@ -1,14 +1,10 @@
-from datetime import date
 from decimal import Decimal
 
-from PIL import Image
-
-from ui.common import eur
-from ui.highlight import (
+from web.fields import (
     comparison_rows,
     find_boxes,
-    highlight,
     money_variants,
+    page_marks,
     values_for_field,
     variants,
 )
@@ -66,29 +62,47 @@ def test_values_for_field() -> None:
     assert values_for_field(INVOICE, "unknown") == ([], "text")
 
 
-def test_find_and_draw_boxes() -> None:
-    boxes = [
-        {
-            "page": 1,
-            "text": "Total a Pagar 1.243,60 €",
-            "left": 0.6,
-            "top": 0.5,
-            "right": 0.9,
-            "bottom": 0.52,
-        },
-        {"page": 1, "text": "Café", "left": 0.1, "top": 0.3, "right": 0.2, "bottom": 0.32},
-        {"page": 2, "text": "1.243,60", "left": 0.1, "top": 0.1, "right": 0.2, "bottom": 0.12},
-    ]
-    found = find_boxes(boxes, money_variants(Decimal("1243.60")), page=1)
+BOXES = [
+    {
+        "page": 1,
+        "text": "Total a Pagar 1.243,60 €",
+        "left": 0.6,
+        "top": 0.5,
+        "right": 0.9,
+        "bottom": 0.52,
+    },
+    {"page": 1, "text": "Café", "left": 0.1, "top": 0.3, "right": 0.2, "bottom": 0.32},
+    {
+        "page": 1,
+        "text": "Subtotal 11.243,60",
+        "left": 0.1,
+        "top": 0.4,
+        "right": 0.3,
+        "bottom": 0.42,
+    },
+    {"page": 2, "text": "1.243,60", "left": 0.1, "top": 0.1, "right": 0.2, "bottom": 0.12},
+    {"page": 1, "text": "NIF: 500000000", "left": 0.1, "top": 0.05, "right": 0.3, "bottom": 0.07},
+]
+
+
+def test_find_boxes_matches_whole_numbers_only() -> None:
+    found = find_boxes(BOXES, money_variants(Decimal("1243.60")), page=1)
+    # "11.243,60" contains "1.243,60" but is a different amount
     assert [b["text"] for b in found] == ["Total a Pagar 1.243,60 €"]
-    image = Image.new("RGB", (100, 100), "white")
-    marked = highlight(image, found)
-    assert marked.getpixel((60, 50)) != (255, 255, 255)
-    assert image.getpixel((60, 50)) == (255, 255, 255)
+    assert len(find_boxes(BOXES, money_variants(Decimal("1243.60")))) == 2  # all pages
 
 
-def test_eur() -> None:
-    assert eur("1234.5") == "1.234,50 €"
-    assert eur(None) == "—"
-    assert eur(Decimal("-3")) == "-3,00 €"
-    assert date(2026, 1, 1)  # keep import used
+def test_page_marks() -> None:
+    marks = page_marks(INVOICE, BOXES, failing_fields={"gross_total"})
+    by_field = {(m.page, m.field): m for page in marks.values() for m in page}
+    assert by_field[(1, "supplier_nif")].tone == "ok"  # matches the QR code
+    assert by_field[(1, "gross_total")].tone == "bad"  # QR 1233.60, read 1243.60
+    assert by_field[(2, "gross_total")].page == 2
+    assert all(m.field != "unknown" for page in marks.values() for m in page)
+
+
+def test_page_marks_for_a_failing_line() -> None:
+    boxes = [{"page": 1, "text": "10,00", "left": 0, "top": 0, "right": 0.1, "bottom": 0.1}]
+    marks = page_marks(INVOICE, boxes, failing_fields={"lines[0].line_total"})
+    [mark] = marks[1]
+    assert (mark.field, mark.label, mark.tone) == ("lines[0].line_total", "Linha 1", "bad")

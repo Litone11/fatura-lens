@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon, badge %}
+{% block title %}Carregar faturas{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Carregar faturas</h1>
+    <p>PDF, digitalização ou fotografia (PNG, JPEG, TIFF, WebP), até {{ max_mb }} MB cada. Pode escolher várias de uma vez.</p>
+  </div>
+</div>
+
+{% if worker_online is sameas false %}
+<div class="notice" role="status">{{ icon("alert") }}<div><strong>O processamento está parado</strong><p>Pode carregar faturas na mesma: ficam em espera e são lidas quando o serviço de processamento (worker) voltar a correr.</p></div></div>
+{% endif %}
+
+{% if batch %}
+<section class="panel" aria-labelledby="batch-title" data-poll data-ids="{{ batch_ids }}">
+  <div class="panel-head">
+    <h2 id="batch-title">Este carregamento</h2>
+    <p data-poll-summary aria-live="polite">A ler e verificar as faturas…</p>
+  </div>
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Ficheiro</th><th>Fornecedor</th><th>Número</th><th class="num">Total</th><th>Estado</th></tr></thead>
+      <tbody>
+        {% for inv in batch %}
+        <tr data-row-id="{{ inv.id }}" data-href="/faturas/{{ inv.id }}">
+          <td><a href="/faturas/{{ inv.id }}">{{ inv.original_filename or ("Fatura #" ~ inv.id) }}</a></td>
+          <td data-col="supplier">{{ ((inv.supplier.name or inv.supplier.nif) if inv.supplier else "—") }}</td>
+          <td data-col="number" class="nowrap">{{ inv.doc_number or "—" }}</td>
+          <td data-col="total" class="num">{{ inv.gross_total|eur }}</td>
+          <td data-col="status">{{ badge(inv.status) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+
+<form method="post" action="/carregar" enctype="multipart/form-data" class="panel" data-upload>
+  <div class="panel-body" style="padding-top: 18px; display: grid; gap: 14px">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="dropzone" data-dropzone>
+      {{ icon("upload") }}
+      <strong>Arraste as faturas para aqui</strong>
+      <span class="hint">ou clique para escolher ficheiros</span>
+      <input type="file" name="ficheiros" multiple required accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.webp,application/pdf,image/png,image/jpeg,image/tiff,image/webp">
+    </label>
+    <ul class="chosen" data-chosen hidden></ul>
+    <div><button class="button button--primary" type="submit" data-submit>{{ icon("upload") }}<span>Carregar</span></button></div>
+  </div>
+</form>
+
+<section aria-labelledby="next-title">
+  <h2 id="next-title" style="margin-bottom: 12px">O que acontece a seguir</h2>
+  <ol class="steps">
+    <li><strong>1. O QR code fiscal é lido</strong>Tem o NIF, a data, o ATCUD, o IVA e o total, tal como foram comunicados à AT.</li>
+    <li><strong>2. A fatura é lida</strong>Fornecedor, cliente, linhas, IVA por taxa e totais, a partir do texto do documento.</li>
+    <li><strong>3. Tudo é comparado</strong>Se os valores conferem e as contas batem certo, a fatura fica aprovada. Se não, vai para revisão.</li>
+  </ol>
+</section>
+{% endblock %}

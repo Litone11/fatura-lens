@@ -1,17 +1,10 @@
-# https://{$DOMAIN}      → review UI (HTTP basic auth)
-# https://api.{$DOMAIN}  → REST API (protected by the X-API-Key header)
+# https://{$DOMAIN} → the review website (accounts with sign-in) and the REST API
+# (X-API-Key header), both served by the api container.
 {$DOMAIN} {
-	encode zstd gzip
-	basic_auth {
-		{$UI_USER} {$UI_PASSWORD_HASH}
-	}
-	reverse_proxy ui:8501
-}
-
-api.{$DOMAIN} {
 	encode zstd gzip
 	request_body {
 		max_size 25MB
 	}
+	header Strict-Transport-Security "max-age=31536000"
 	reverse_proxy api:8000
 }

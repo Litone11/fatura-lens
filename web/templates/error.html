@@ -1,0 +1,11 @@
+{% extends "base.html" if user is defined and user else "auth_base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<div class="panel">
+  <div class="empty">
+    <h1>{{ title }}</h1>
+    <p>{{ message }}</p>
+    <a class="button" href="/painel">Ir para o painel</a>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,57 @@
+{% from "macros.html" import icon, flashes_list %}
+<!doctype html>
+<html lang="pt-PT">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{% endblock %} | FaturaLens</title>
+  <link rel="icon" href="{{ asset('favicon.svg') }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ asset('app.css') }}">
+  <script src="{{ asset('app.js') }}" defer></script>
+</head>
+<body>
+{% include "_sprite.html" %}
+<a class="skip-link" href="#conteudo">Saltar para o conteúdo</a>
+<div class="shell">
+  <header class="sidebar">
+    <a class="brand" href="/painel" aria-label="FaturaLens, ir para o painel">{% include "_logo.html" %}<span>FaturaLens</span></a>
+    <nav class="nav" aria-label="Principal">
+      {% set nav_items = [
+        ("painel", "/painel", "dashboard", "Painel"),
+        ("revisao", "/revisao", "inbox", "Revisão"),
+        ("faturas", "/faturas", "list", "Faturas"),
+        ("carregar", "/carregar", "upload", "Carregar"),
+      ] %}
+      {% for key, href, ico, label in nav_items %}
+      <a href="{{ href }}"{% if section == key %} aria-current="page"{% endif %}>
+        {{ icon(ico) }}{{ label }}
+        {% if key == "revisao" and queue_count %}<span class="count" aria-label="{{ queue_count }} por rever">{{ queue_count }}</span>{% endif %}
+      </a>
+      {% endfor %}
+    </nav>
+    <div class="sidebar-foot">
+      {% if worker_online %}
+      <div class="engine engine--on" title="As faturas carregadas estão a ser processadas"><span>Processamento ativo</span></div>
+      {% elif worker_online is sameas false %}
+      <div class="engine engine--off" title="Nenhum processo está a ler faturas: as novas ficam em espera"><span>Processamento parado</span></div>
+      {% else %}
+      <div class="engine" title="Não foi possível saber se o processamento está ativo"><span>Processamento: estado desconhecido</span></div>
+      {% endif %}
+      <div class="who">
+        <div><strong>{{ user.name }}</strong>{{ user.email }}</div>
+        <form method="post" action="/sair">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button class="button button--quiet button--small" title="Terminar sessão">{{ icon("logout") }}<span class="visually-hidden">Terminar sessão</span></button>
+        </form>
+      </div>
+    </div>
+  </header>
+  <main class="main" id="conteudo">
+    <div class="main-inner">
+      {{ flashes_list(flashes) }}
+      {% block content %}{% endblock %}
+    </div>
+  </main>
+</div>
+</body>
+</html>

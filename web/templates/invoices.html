@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon, badge, supplier_cell %}
+{% block title %}Faturas{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Faturas</h1>
+    <p>Todas as faturas carregadas. Clique numa para ver o documento e as verificações.</p>
+  </div>
+  <div class="page-actions">
+    <details class="menu">
+      <summary class="button">{{ icon("download") }}Exportar aprovadas{{ icon("chevron-down", "icon--sm") }}</summary>
+      <div class="menu-items">
+        {% set q_export = ("?" ~ export_query) if export_query else "" %}
+        <a href="/exportar.csv{{ q_export }}">CSV, uma linha por fatura<small>Para Excel e para a contabilidade</small></a>
+        <a href="/exportar.csv{{ ('?' ~ export_query ~ '&') if export_query else '?' }}linhas=1">CSV, uma linha por artigo<small>Com a descrição, quantidade e IVA de cada linha</small></a>
+        <a href="/exportar.json{{ q_export }}">JSON<small>Para integrar com outro programa</small></a>
+      </div>
+    </details>
+    <a class="button button--primary" href="/carregar">{{ icon("upload") }}Carregar faturas</a>
+  </div>
+</div>
+
+<div class="panel">
+  <nav class="tabs" aria-label="Estado">
+    {% for key, label, n in tabs %}
+    <a href="{{ url(estado=key, pagina=1) }}"{% if key == tab %} aria-current="page"{% endif %}>{{ label }} <span class="n">{{ n }}</span></a>
+    {% endfor %}
+  </nav>
+
+  <form class="filters" method="get" action="/faturas" role="search">
+    {% if tab != "todas" %}<input type="hidden" name="estado" value="{{ tab }}">{% endif %}
+    <div class="field field--grow">
+      <label for="q">Pesquisar</label>
+      <div class="search">{{ icon("search") }}<input class="input" id="q" name="q" type="search" value="{{ q }}" placeholder="Fornecedor, número da fatura ou nome do ficheiro"></div>
+    </div>
+    <div class="field">
+      <label for="de">Data da fatura, de</label>
+      <input class="input" id="de" name="de" type="date" value="{{ de }}">
+    </div>
+    <div class="field">
+      <label for="ate">até</label>
+      <input class="input" id="ate" name="ate" type="date" value="{{ ate }}">
+    </div>
+    <button class="button" type="submit">Filtrar</button>
+    {% if q or de or ate %}<a class="button button--quiet" href="{{ url(q='', de='', ate='', pagina=1) }}">Limpar</a>{% endif %}
+  </form>
+
+  {% if result.items %}
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Fornecedor</th>
+          <th>Número</th>
+          <th class="hide-sm">Data</th>
+          <th class="num">Total</th>
+          <th>Estado</th>
+          <th class="hide-sm">Recebida</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in result.items %}
+        <tr data-href="/faturas/{{ item.id }}">
+          <td>{{ supplier_cell(item, "/faturas/" ~ item.id) }}</td>
+          <td class="nowrap">{{ item.doc_number or "—" }}</td>
+          <td class="hide-sm nowrap">{{ item.issue_date|pt_date }}</td>
+          <td class="num">{{ item.gross_total|eur }}</td>
+          <td>
+            {{ badge(item.status) }}
+            {% if item.failed_checks and item.status in ("needs_review", "duplicate") %}<div class="problems">{{ item.failed_checks }} {{ "problema" if item.failed_checks == 1 else "problemas" }}</div>{% endif %}
+          </td>
+          <td class="hide-sm muted nowrap" title="{{ item.created_at|pt_datetime }}">{{ item.created_at|ago }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="list-foot">
+    {% set first = (number - 1) * 25 + 1 %}
+    <span>{{ first }}–{{ first + result.items|length - 1 }} de {{ result.total }}</span>
+    {% if pages > 1 %}
+    <nav class="pager" aria-label="Páginas">
+      {% if number > 1 %}<a class="button button--small" href="{{ url(pagina=number - 1) }}">{{ icon("chevron-left", "icon--sm") }}Anterior</a>{% endif %}
+      <span class="button button--small button--quiet" aria-current="page">Página {{ number }} de {{ pages }}</span>
+      {% if number < pages %}<a class="button button--small" href="{{ url(pagina=number + 1) }}">Seguinte{{ icon("chevron-right", "icon--sm") }}</a>{% endif %}
+    </nav>
+    {% endif %}
+  </div>
+  {% elif filtered %}
+  <div class="empty">
+    <h2>Nenhuma fatura corresponde a estes filtros</h2>
+    <p>Experimente outro termo de pesquisa ou outro período.</p>
+    <a class="button" href="/faturas">Ver todas as faturas</a>
+  </div>
+  {% else %}
+  <div class="empty">
+    <h2>Ainda não há faturas</h2>
+    <p>Carregue PDFs ou fotografias de faturas e elas aparecem aqui, já verificadas.</p>
+    <a class="button button--primary" href="/carregar">{{ icon("upload") }}Carregar faturas</a>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

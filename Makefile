@@ -1,5 +1,6 @@
 .PHONY: install fmt lint typecheck test test-all up down logs eval-data eval eval-real \
-	parse-cache finetune-data finetune fetch-adapter serve-local worker-local eval-local eval-data-ood
+	parse-cache finetune-data finetune fetch-adapter serve-local worker-local eval-local eval-data-ood \
+	user web
 
 install:
 	uv sync
@@ -29,6 +30,15 @@ down:
 
 logs:
 	docker compose logs -f api worker
+
+# website account (asks for the password): make user EMAIL=ana@empresa.pt NAME="Ana Silva"
+user:
+	docker compose exec api python -m web.users add "$(EMAIL)" "$(NAME)"
+
+# API + website without Docker (needs Postgres and Redis): http://localhost:8000
+web:
+	uv run alembic upgrade head
+	uv run uvicorn api.main:app --reload --port 8000
 
 eval-data:
 	uv run python -m eval.generator --n 500 --seed 42 --out data/synthetic
@@ -70,10 +80,12 @@ serve-local:
 	uv run mlx_lm.server --model $(LOCAL_BASE) --adapter-path $(LOCAL_ADAPTER) --host 0.0.0.0 --port 8080
 
 # worker on the host instead of Docker (Docling on Apple Silicon parses like the evaluation did):
-# docker compose up -d db redis api ui && make serve-local && make worker-local
+# docker compose up -d db redis api && make serve-local && make worker-local
 # SimpleWorker: no fork per job (fork + MPS is unsafe on macOS, and models stay loaded)
+DB_PORT ?= $(or $(shell grep -E '^DB_PORT=' .env 2>/dev/null | cut -d= -f2),5432)
+
 worker-local:
-	DATABASE_URL=postgresql+psycopg://fatura:fatura@localhost:5432/fatura REDIS_URL=redis://localhost:6379/0 \
+	DATABASE_URL=postgresql+psycopg://fatura:fatura@localhost:$(DB_PORT)/fatura REDIS_URL=redis://localhost:6379/0 \
 		STORAGE_DIR=storage LOCAL_LLM_URL=http://localhost:8080 \
 		uv run --group parsing rq worker --url redis://localhost:6379/0 \
 		--worker-class rq.worker.SimpleWorker --with-scheduler invoices

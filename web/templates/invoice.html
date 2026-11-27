@@ -1,0 +1,305 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon, badge %}
+{% block title %}{{ name }}{% endblock %}
+
+{% macro facts_table(editable) %}
+<table class="facts">
+  <thead>
+    <tr>
+      <th scope="col">Campo</th>
+      <th scope="col">QR code</th>
+      <th scope="col">{{ "Valor a guardar" if editable else "Lido na fatura" }}</th>
+      {% if not editable %}<th scope="col"><span class="visually-hidden">Confere com o QR code</span></th>{% endif %}
+    </tr>
+  </thead>
+  <tbody>
+    {% for key, kind in editable_fields %}
+    {% set row = rows_by_key.get(key) %}
+    {% set label = row.label if row else "Fornecedor" %}
+    {% set qr = row.qr if row else none %}
+    {% set mismatch = row is not none and row.matches is sameas false %}
+    <tr data-field-target="{{ key }}" class="{{ 'is-mismatch' if mismatch }}">
+      <th scope="row">{% if editable %}<label for="f_{{ key }}">{{ label }}</label>{% else %}{{ label }}{% endif %}</th>
+      <td>
+        {% if row is none %}<span class="muted">não consta</span>{% else %}{{ display(qr, kind) }}{% endif %}
+      </td>
+      {% if editable %}
+      <td>
+        <input class="input{% if kind in ('nif', 'text') and key != 'supplier_name' %} input--code{% endif %} js-field" id="f_{{ key }}" name="f_{{ key }}"
+          {% if kind == "date" %}type="date"{% else %}type="text"{% endif %}
+          {% if kind == "money" %}inputmode="decimal" autocomplete="off"{% elif kind == "nif" %}inputmode="numeric" autocomplete="off"{% else %}autocomplete="off"{% endif %}
+          value="{{ form_value(values[key], kind) }}">
+        {% if row and row.extracted is not none and form_value(row.extracted, kind) != form_value(values[key], kind) %}
+        <span class="hint">Lido na fatura: {{ display(row.extracted, kind) }}</span>
+        {% endif %}
+        {% if qr is not none and form_value(qr, kind) != form_value(values[key], kind) %}
+        <button type="button" class="use-qr" data-fill="{{ form_value(qr, kind) }}" data-for="f_{{ key }}">Usar o valor do QR code</button>
+        {% endif %}
+      </td>
+      {% else %}
+      <td class="value">
+        {% if row %}{{ display(row.extracted, kind) }}{% else %}{{ values[key] or "—" }}{% endif %}
+        {% if key in corrections %}<span class="corrected">Corrigido para {{ display(values[key], kind) }}</span>{% endif %}
+      </td>
+      <td class="state">
+        {% if row and row.matches %}<span class="state-ok" title="Confere com o QR code">{{ icon("check") }}<span class="visually-hidden">Confere</span></span>
+        {% elif mismatch %}<span class="state-bad" title="Não confere com o QR code">{{ icon("x") }}<span class="visually-hidden">Não confere</span></span>{% endif %}
+      </td>
+      {% endif %}
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endmacro %}
+
+{% macro decision_form(title, hint) %}
+<form method="post" action="/faturas/{{ inv.id }}/decisao" class="decision" data-decision>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% if in_queue %}<input type="hidden" name="fila" value="1">{% endif %}
+  <div class="section-title"><h2>{{ title }}</h2><p>{{ hint }}</p></div>
+  {{ facts_table(true) }}
+  <div class="field">
+    <label for="notes">Nota (opcional)</label>
+    <textarea class="input" id="notes" name="notes" rows="2" placeholder="Por exemplo: total confirmado com o fornecedor"></textarea>
+  </div>
+  <div class="decision-actions">
+    <button class="button button--primary" type="submit" name="action" value="approve" data-approve>{{ icon("check") }}<span>Aprovar</span></button>
+    <button class="button button--danger" type="submit" name="action" value="reject" data-confirm="Rejeitar esta fatura? Deixa de ser exportada para a contabilidade.">{{ icon("x") }}Rejeitar</button>
+    <span class="spacer"></span>
+    <span class="hint" data-changes aria-live="polite"></span>
+  </div>
+</form>
+{% endmacro %}
+
+{% block content %}
+{% if in_queue %}
+<div class="queue-bar">
+  <span>Fila de revisão{% if queue_position %}: fatura {{ queue_position }} de {{ queue_total }}{% endif %}</span>
+  <span class="page-actions">
+    <a class="button button--small button--quiet" href="/revisao">Ver a fila</a>
+    {% if queue_total > 1 %}<a class="button button--small" href="/revisao/seguinte?depois={{ inv.id }}">Saltar esta{{ icon("chevron-right", "icon--sm") }}</a>{% endif %}
+  </span>
+</div>
+{% else %}
+<a class="back" href="/faturas">{{ icon("chevron-left", "icon--sm") }}Faturas</a>
+{% endif %}
+
+<header class="invoice-head">
+  <div class="invoice-title">
+    <h1>{{ inv.supplier.name if inv.supplier and inv.supplier.name else (inv.original_filename or "Fatura #" ~ inv.id) }}</h1>
+    {{ badge(inv.status, true) }}
+  </div>
+  <div class="invoice-meta">
+    <span>{{ doc_types.get(inv.doc_type, "Documento") }} <strong>{{ inv.doc_number or "sem número" }}</strong></span>
+    {% if inv.supplier %}<span>NIF <strong>{{ inv.supplier.nif }}</strong></span>{% endif %}
+    <span>Data <strong>{{ inv.issue_date|pt_date }}</strong></span>
+    <span>Total <strong>{{ inv.gross_total|eur }}</strong></span>
+  </div>
+  <div class="page-actions">
+    <a class="button button--small" href="/faturas/{{ inv.id }}/original" target="_blank" rel="noopener">{{ icon("file") }}Abrir o ficheiro original</a>
+    {% if reprocessable %}
+    <form method="post" action="/faturas/{{ inv.id }}/reprocessar">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="button button--small" type="submit">Processar de novo</button>
+    </form>
+    {% endif %}
+  </div>
+</header>
+
+<div class="workspace">
+  <section class="viewer" aria-label="Documento" data-viewer>
+    <div class="viewer-bar">
+      <span class="key">
+        <span><i class="k-ok"></i>Confere com o QR code</span>
+        <span><i class="k-bad"></i>Não confere</span>
+      </span>
+      <label><input type="checkbox" checked data-toggle-marks> Mostrar marcas</label>
+    </div>
+    {% for n in page_numbers %}
+    <figure class="sheet">
+      <img src="/faturas/{{ inv.id }}/paginas/{{ n }}.png" alt="Página {{ n }} da fatura" loading="{{ 'eager' if loop.first else 'lazy' }}">
+      {% for m in marks.get(n, []) %}
+      <span class="mark mark--{{ m.tone }}" data-field="{{ m.field }}" title="{{ m.label }}" style="--l: {{ m.left }}; --t: {{ m.top }}; --w: {{ m.right - m.left }}; --h: {{ m.bottom - m.top }}"></span>
+      {% endfor %}
+      {% if page_numbers|length > 1 %}<figcaption>Página {{ n }} de {{ page_numbers|length }}</figcaption>{% endif %}
+    </figure>
+    {% endfor %}
+  </section>
+
+  <div class="side">
+    {# ------------------------------------------------------------ verdict #}
+    {% if not final %}
+    <div class="verdict verdict--wait" data-poll-reload data-ids="{{ inv.id }}" role="status">
+      {{ icon("spinner") }}
+      <h2>A ler e verificar a fatura</h2>
+      <p>Costuma demorar alguns segundos. Esta página atualiza-se sozinha.</p>
+    </div>
+    {% elif status == "auto_approved" %}
+    <div class="verdict verdict--ok">
+      {{ icon("check") }}
+      <h2>Confere com o QR code da AT</h2>
+      <p>Os valores lidos coincidem com o QR code fiscal e as contas batem certo ({{ passed|length }} verificações). Foi aprovada sem intervenção.</p>
+    </div>
+    {% elif status == "approved" %}
+    <div class="verdict verdict--ok">
+      {{ icon("check") }}
+      <h2>Aprovada{% if last_review and last_review.assigned_to %} por {{ last_review.assigned_to }}{% endif %}</h2>
+      <p>{% if last_review %}Revista em {{ last_review.resolved_at|pt_datetime }}.{% endif %}
+        {% if corrections %}Campos corrigidos: {% for key in corrections %}{{ fields.get(key, key)|lower if not loop.first else fields.get(key, key) }}{{ ", " if not loop.last }}{% endfor %}.{% endif %}
+        {% if last_review and last_review.notes %}Nota: «{{ last_review.notes }}»{% endif %}</p>
+    </div>
+    {% elif status == "rejected" %}
+    <div class="verdict">
+      {{ icon("x") }}
+      <h2>Rejeitada{% if last_review and last_review.assigned_to %} por {{ last_review.assigned_to }}{% endif %}</h2>
+      <p>{% if last_review %}Em {{ last_review.resolved_at|pt_datetime }}.{% endif %} Não é exportada para a contabilidade.{% if last_review and last_review.notes %} Nota: «{{ last_review.notes }}»{% endif %}</p>
+    </div>
+    {% elif status == "failed" %}
+    <div class="verdict verdict--bad">
+      {{ icon("x") }}
+      <h2>Não foi possível processar esta fatura</h2>
+      <p>O documento pode estar danificado, protegido ou ilegível. Abra o original para confirmar e tente processá-la de novo.</p>
+    </div>
+    {% elif status == "duplicate" %}
+    <div class="verdict verdict--warn">
+      {{ icon("copy") }}
+      <h2>Parece ser uma fatura repetida</h2>
+      <p>{% if inv.duplicate_of_id %}Coincide com a <a href="/faturas/{{ inv.duplicate_of_id }}">fatura #{{ inv.duplicate_of_id }}</a>. {% endif %}Se for mesmo a mesma, rejeite-a para não ser contada duas vezes.</p>
+    </div>
+    {% else %}
+    <div class="verdict verdict--warn">
+      {{ icon("alert") }}
+      <h2>Precisa de revisão</h2>
+      <p>{{ blocking|length }} {{ "verificação não passou" if blocking|length == 1 else "verificações não passaram" }}. Compare com o documento e corrija o que estiver errado antes de aprovar.</p>
+    </div>
+    {% endif %}
+
+    {# ------------------------------------------------------------ problems #}
+    {% if blocking or notices %}
+    <section aria-labelledby="problems-title">
+      <div class="section-title"><h2 id="problems-title">{{ "O que não confere" if blocking else "Para ter em conta" }}</h2>{% if blocking and marks %}<p>Clique para ver no documento</p>{% endif %}</div>
+      <ul class="checks">
+        {% for r in blocking %}
+        {% set text = check_text(r.check_name, r.message) %}
+        <li class="check"{% if r.field %} data-field-target="{{ r.field }}"{% endif %}>
+          {{ icon("alert") }}
+          <strong>{{ text[0] }}</strong>
+          <p>{{ text[1] }}</p>
+          {% if r.expected is not none or r.actual is not none %}
+          <p class="values">{% if r.expected is not none %}Esperado <strong>{{ r.expected|plain }}</strong>{% endif %}{% if r.expected is not none and r.actual is not none %}, {% endif %}{% if r.actual is not none %}encontrado <strong>{{ r.actual|plain }}</strong>{% endif %}</p>
+          {% endif %}
+        </li>
+        {% endfor %}
+        {% for r in notices %}
+        {% set text = check_text(r.check_name, r.message) %}
+        <li class="check check--info">
+          {{ icon("info") }}
+          <strong>{{ text[0] }}</strong>
+          <p>{{ text[1] }}</p>
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+
+    {# ------------------------------------------------------------ data / decision #}
+    {% if review_open %}
+      {{ decision_form("Confirmar os dados", "Corrija o que estiver errado e aprove.") }}
+    {% else %}
+    <section aria-labelledby="data-title">
+      <div class="section-title"><h2 id="data-title">Dados da fatura</h2><p>QR code ao lado do que foi lido</p></div>
+      {{ facts_table(false) }}
+    </section>
+    {% if reviewable %}
+    <details class="technical">
+      <summary>Rever esta fatura manualmente</summary>
+      <div style="margin-top: 12px">{{ decision_form("Rever manualmente", "Por exemplo, para rejeitar uma fatura que não é da empresa.") }}</div>
+    </details>
+    {% endif %}
+    {% endif %}
+
+    {% if passed %}
+    <details class="passed"{% if status == "auto_approved" %} open{% endif %}>
+      <summary>{{ passed|length }} {{ "verificação passou" if passed|length == 1 else "verificações passaram" }}</summary>
+      <ul>
+        {% for r in passed %}<li>{{ icon("check", "icon--sm") }}{{ r.check_name|passed_title }}</li>{% endfor %}
+      </ul>
+    </details>
+    {% endif %}
+
+    {# ------------------------------------------------------------ history #}
+    <section aria-labelledby="history-title">
+      <div class="section-title"><h2 id="history-title">Histórico</h2></div>
+      <ol class="timeline">
+        {% for when, what, note in history %}
+        <li>
+          <time datetime="{{ when.isoformat() }}">{{ when|pt_datetime }}</time>
+          <span>{{ what }}</span>
+          {% if note %}<span class="note">{{ note }}</span>{% endif %}
+        </li>
+        {% endfor %}
+      </ol>
+    </section>
+
+    <details class="technical">
+      <summary>Detalhes técnicos</summary>
+      <dl>
+        <dt>Ficheiro</dt><dd>{{ inv.original_filename or "—" }}</dd>
+        <dt>QR code</dt><dd>{% if inv.qr %}lido{% elif inv.qr_error %}ilegível ({{ inv.qr_error }}){% else %}não encontrado{% endif %}</dd>
+        {% if inv.atcud %}<dt>ATCUD</dt><dd><code>{{ inv.atcud }}</code></dd>{% endif %}
+        <dt>Leitura do texto</dt><dd>{{ inv.parser or "—" }}</dd>
+        <dt>Modelo</dt><dd>{{ inv.llm_model or "—" }}{% if inv.llm_provider %} ({{ inv.llm_provider }}){% endif %}</dd>
+        {% if inv.llm_input_tokens %}<dt>Tokens</dt><dd>{{ inv.llm_input_tokens|number(0) }} de entrada, {{ inv.llm_output_tokens|number(0) }} de saída</dd>{% endif %}
+        <dt>Custo</dt><dd>{% if inv.llm_cost is not none %}{{ inv.llm_cost|number(4) }} USD{% else %}—{% endif %}</dd>
+        <dt>Tempo</dt><dd>{{ inv.processing_ms|seconds }}</dd>
+        {% if inv.error %}<dt>Erro</dt><dd><code>{{ inv.error }}</code></dd>{% endif %}
+        <dt>Verificações</dt><dd><code>{% for r in inv.validation_results %}{{ r.check_name }}{{ " ✗" if not r.passed }}{{ ", " if not loop.last }}{% endfor %}</code></dd>
+      </dl>
+    </details>
+  </div>
+</div>
+
+{% if inv.lines %}
+<section class="panel" aria-labelledby="lines-title">
+  <div class="panel-head"><h2 id="lines-title">Linhas</h2><p>{{ inv.lines|length }} {{ "artigo" if inv.lines|length == 1 else "artigos" }}</p></div>
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Descrição</th><th class="num">Quantidade</th><th class="num">Preço unitário</th><th class="num hide-sm">Desconto</th><th class="num">IVA</th><th class="num">Total</th></tr></thead>
+      <tbody>
+        {% for ln in inv.lines %}
+        <tr{% if ("lines[" ~ loop.index0 ~ "].line_total") in failing_fields %} class="is-mismatch"{% endif %}>
+          <td>{{ ln.description }}</td>
+          <td class="num">{{ ln.quantity|number(none) }}{% if ln.unit %} {{ ln.unit }}{% endif %}</td>
+          <td class="num">{{ ln.unit_price|price }}</td>
+          <td class="num hide-sm">{{ ln.discount|eur if ln.discount else "—" }}</td>
+          <td class="num">{{ ln.vat_rate|percent }}</td>
+          <td class="num">{{ ln.line_total|eur }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+
+{% if inv.vat_breakdown %}
+<section class="panel" aria-labelledby="vat-title">
+  <div class="panel-head"><h2 id="vat-title">Resumo do IVA</h2><p>{{ "Do QR code" if inv.vat_breakdown[0].source == "qr" else "Lido na fatura" }}</p></div>
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Região</th><th>Taxa</th><th class="num">Base</th><th class="num">IVA</th></tr></thead>
+      <tbody>
+        {% for v in inv.vat_breakdown %}
+        <tr>
+          <td>{{ regions.get(v.fiscal_region, v.fiscal_region) }}</td>
+          <td>{{ rate_types.get(v.rate_type, v.rate_type)|capitalize }}</td>
+          <td class="num">{{ v.taxable_base|eur }}</td>
+          <td class="num">{{ v.vat_amount|eur }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+{% endblock %}

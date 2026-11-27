@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon, badge, supplier_cell %}
+{% block title %}Painel{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Painel</h1>
+    <p>O que entrou, o que ficou aprovado sozinho e o que falta rever.</p>
+  </div>
+  <div class="page-actions">
+    {% if queue_count %}<a class="button" href="/revisao/seguinte">{{ icon("inbox") }}Rever faturas</a>{% endif %}
+    <a class="button button--primary" href="/carregar">{{ icon("upload") }}Carregar faturas</a>
+  </div>
+</div>
+
+{% if worker_online is sameas false %}
+<div class="notice" role="status">{{ icon("alert") }}<div><strong>O processamento está parado</strong><p>As faturas carregadas ficam em espera até o serviço de processamento (worker) voltar a correr.</p></div></div>
+{% endif %}
+
+<dl class="figures">
+  <div class="figure">
+    <dt>Faturas recebidas</dt>
+    <dd>{{ stats.total|number(0) }}</dd>
+    <small>{{ waiting }} em processamento</small>
+  </div>
+  <div class="figure">
+    <dt>Aprovadas automaticamente</dt>
+    <dd>{% if stats.auto_approval_rate is not none %}{{ (stats.auto_approval_rate * 100)|round|int }}%{% else %}—{% endif %}</dd>
+    <small>{{ auto_count }} de {{ decided }} processadas</small>
+  </div>
+  <div class="figure">
+    <dt>Por rever</dt>
+    <dd>{{ queue_count }}</dd>
+    <small>{% if queue_count %}<a href="/revisao">Abrir a fila de revisão</a>{% else %}Nada pendente{% endif %}</small>
+  </div>
+  <div class="figure">
+    <dt>Valor aprovado</dt>
+    <dd>{{ approved_value|eur }}</dd>
+    <small>total com IVA</small>
+  </div>
+</dl>
+
+<div class="grid-2">
+  <section class="panel" aria-labelledby="activity-title">
+    <div class="panel-head">
+      <h2 id="activity-title">Faturas recebidas nos últimos 30 dias</h2>
+    </div>
+    <div class="panel-body chart">
+      {% if chart.empty %}
+      <p class="hint">Ainda não chegaram faturas nos últimos 30 dias.</p>
+      {% else %}
+      <ul class="legend">
+        {% for key, label in series %}<li><span class="swatch swatch--{{ key }}"></span>{{ label }}</li>{% endfor %}
+      </ul>
+      <svg viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-label="Faturas recebidas por dia nos últimos 30 dias, por resultado. Os números estão na tabela a seguir.">
+        {% for t in chart.ticks %}
+        <line class="grid" x1="{{ chart.left }}" x2="{{ chart.width }}" y1="{{ t.y }}" y2="{{ t.y }}"/>
+        <text class="tick" x="{{ chart.left - 8 }}" y="{{ t.y + 4 }}" text-anchor="end">{{ t.value }}</text>
+        {% endfor %}
+        {% for c in chart.columns %}
+        <g class="day">
+          <title>{{ c.day.day|pt_date }}: {{ c.day.total }} recebidas ({{ c.day.automatic }} aprovadas automaticamente, {{ c.day.reviewed }} decididas por uma pessoa, {{ c.day.waiting }} por rever{% if c.day.other %}, {{ c.day.other }} em processamento ou com erro{% endif %})</title>
+          <rect class="hit" x="{{ c.x }}" y="0" width="{{ c.slot }}" height="{{ chart.baseline }}"/>
+          {% for s in c.segments %}<path class="series-{{ s.key }}" d="{{ s.path }}"/>{% endfor %}
+          {% if c.label %}<text class="tick" x="{{ c.x + c.slot / 2 }}" y="{{ chart.height - 4 }}" text-anchor="middle">{{ c.label }}</text>{% endif %}
+        </g>
+        {% endfor %}
+      </svg>
+      <details class="chart-table">
+        <summary>Ver os números em tabela</summary>
+        <div class="table-wrap">
+          <table class="table">
+            <thead><tr><th>Dia</th><th class="num">Recebidas</th><th class="num">Automáticas</th><th class="num">Por uma pessoa</th><th class="num">Por rever</th><th class="num">Outras</th></tr></thead>
+            <tbody>
+              {% for d in activity|reverse if d.total %}
+              <tr><td>{{ d.day|pt_date }}</td><td class="num">{{ d.total }}</td><td class="num">{{ d.automatic }}</td><td class="num">{{ d.reviewed }}</td><td class="num">{{ d.waiting }}</td><td class="num">{{ d.other }}</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </details>
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="queue-title">
+    <div class="panel-head">
+      <h2 id="queue-title">Por rever</h2>
+      {% if queue_count > queue|length %}<a href="/revisao">Ver todas ({{ queue_count }})</a>{% endif %}
+    </div>
+    {% if queue %}
+    <ul class="queue-list">
+      {% for item in queue %}
+      {% set inv = item.invoice %}
+      <li><a href="/faturas/{{ inv.id }}?fila=1">
+        <strong>{{ (inv.supplier.name or inv.supplier.nif) if inv.supplier else (inv.original_filename or 'Fatura #' ~ inv.id) }}</strong>
+        <span class="num">{{ inv.gross_total|eur }}</span>
+        <span class="problems">{% if item.problems %}{{ item.problems[0]|check_title }}{% if item.problems|length > 1 %} e mais {{ item.problems|length - 1 }}{% endif %}{% else %}Possível duplicado{% endif %}</span>
+      </a></li>
+      {% endfor %}
+    </ul>
+    <div class="panel-body" style="padding-top: 14px"><a class="button button--primary" href="/revisao/seguinte">Começar a rever</a></div>
+    {% else %}
+    <div class="empty">
+      {{ icon("check") }}
+      <p>Nada para rever. As faturas cujos valores não confiram com o QR code aparecem aqui.</p>
+    </div>
+    {% endif %}
+  </section>
+</div>
+
+<div class="grid-2 grid-2--even">
+  <section class="panel" aria-labelledby="failures-title">
+    <div class="panel-head">
+      <h2 id="failures-title">Porque é que as faturas vão para revisão</h2>
+      <p>últimos 30 dias</p>
+    </div>
+    <div class="panel-body">
+      {% if failures %}
+      {% set top = failures[0][1] %}
+      <ul class="ranking">
+        {% for name, count in failures %}
+        <li>
+          <div class="row"><span>{{ name|check_title }}</span><span>{{ count }} {{ "fatura" if count == 1 else "faturas" }}</span></div>
+          <div class="bar" aria-hidden="true"><span style="width: {{ (count / top * 100)|round(1) }}%"></span></div>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="hint">Nenhuma fatura foi para revisão nos últimos 30 dias.</p>
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="recent-title">
+    <div class="panel-head">
+      <h2 id="recent-title">Últimas faturas</h2>
+      <a href="/faturas">Ver todas</a>
+    </div>
+    {% if recent %}
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>Fornecedor</th><th class="num">Total</th><th>Estado</th></tr></thead>
+        <tbody>
+          {% for item in recent %}
+          <tr data-href="/faturas/{{ item.id }}">
+            <td>{{ supplier_cell(item, "/faturas/" ~ item.id) }}</td>
+            <td class="num">{{ item.gross_total|eur }}</td>
+            <td>{{ badge(item.status) }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="empty"><p>Ainda não há faturas.</p><a class="button button--primary" href="/carregar">Carregar faturas</a></div>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

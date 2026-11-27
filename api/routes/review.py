@@ -16,7 +16,7 @@ from api.schemas import InvoiceDetail, InvoiceSummary, ReviewRequest
 from core.nif import normalize_nif
 from core.storage import Storage
 from db import repository
-from db.models import Invoice, InvoiceStatus, ReviewResolution
+from db.models import Invoice, InvoiceStatus, ReviewResolution, ReviewTask
 from db.session import get_session
 from worker.events import on_invoice_approved
 
@@ -104,6 +104,10 @@ def review_invoice(
 
     now = datetime.now(UTC)
     open_tasks = [t for t in invoice.review_tasks if t.resolved_at is None]
+    if not open_tasks:  # e.g. a person overrides an auto-approval: keep a record of who did it
+        task = ReviewTask(reason="manual review")
+        invoice.review_tasks.append(task)
+        open_tasks = [task]
     for task in open_tasks:
         task.resolved_at = now
         task.resolution = resolution
