@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
@@ -101,6 +102,38 @@ def _nif(text: str | None) -> str | None:
     return normalize_nif(text) or None
 
 
+# AT document type codes (field D of the fiscal QR code)
+# fmt: off
+_DOC_CODES = frozenset({
+    "FT", "FS", "FR", "NC", "ND", "GR", "GT", "GA", "GC", "GD", "CM", "CC", "CS",
+    "FC", "FO", "NE", "OU", "OR", "PF", "RP", "RE", "RC", "RG", "LD", "RA",
+})
+# fmt: on
+_DOC_NAMES = (  # checked in order: "FATURA" is a prefix of the others
+    ("FATURA SIMPLIFICADA", "FS"),
+    ("FATURA-RECIBO", "FR"),
+    ("FATURA RECIBO", "FR"),
+    ("NOTA DE CREDITO", "NC"),
+    ("NOTA DE DEBITO", "ND"),
+    ("FATURA", "FT"),
+)
+
+
+def _doc_type(text: str | None) -> str | None:
+    """Reduce what the model wrote ("FT", "FT Fatura", "Fatura simplificada") to the code."""
+    decomposed = unicodedata.normalize("NFKD", (text or "").upper())
+    value = " ".join("".join(c for c in decomposed if not unicodedata.combining(c)).split())
+    if not value:
+        return None
+    first = re.split(r"[\s\-:/.,]+", value, maxsplit=1)[0]
+    if first in _DOC_CODES:
+        return first
+    for name, code in _DOC_NAMES:
+        if value.startswith(name):
+            return code
+    return value
+
+
 def _currency(text: str | None) -> str:
     value = (text or "EUR").strip().upper()
     return {"€": "EUR", "EURO": "EUR", "EUROS": "EUR"}.get(value, value)[:3] or "EUR"
@@ -114,7 +147,7 @@ def normalize(extracted: ExtractedInvoice) -> NormalizedInvoice:
         buyer_name=_clean(extracted.buyer.name),
         buyer_nif=_nif(extracted.buyer.nif),
         buyer_address=_clean(extracted.buyer.address),
-        doc_type=(extracted.doc_type or "").strip().upper() or None,
+        doc_type=_doc_type(extracted.doc_type),
         doc_number=_clean(extracted.doc_number),
         atcud=(extracted.atcud or "").replace(" ", "") or None,
         issue_date=parse_date(extracted.issue_date, "issue_date"),

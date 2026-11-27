@@ -216,3 +216,24 @@ def test_real_anthropic_extraction(item: ExtractionInput, synthetic_dir: Path) -
     assert result.normalized.gross_total == Decimal(str(truth.extraction.gross_total)).quantize(
         Decimal("0.01")
     )
+
+
+@pytest.mark.parametrize(
+    ("written", "code"),
+    [
+        ("FT", "FT"),
+        ("ft", "FT"),
+        ("FT FATURA", "FT"),
+        ("FS - Fatura simplificada", "FS"),
+        ("Fatura simplificada", "FS"),
+        ("Fatura-Recibo", "FR"),
+        ("Nota de crédito", "NC"),
+        ("Fatura", "FT"),
+        (None, None),
+        ("", None),
+    ],
+)
+def test_doc_type_codes(written: str | None, code: str | None) -> None:
+    from core.extraction.normalize import _doc_type
+
+    assert _doc_type(written) == code
