@@ -54,17 +54,17 @@ LOCAL_ADAPTER ?= models/faturalens-qwen3-1.7b-lora
 LOCAL_BASE ?= mlx-community/Qwen3-1.7B-4bit
 
 parse-cache:
-	uv run python -m eval.parse_cache --data data/synthetic --workers 4
+	uv run --group parsing python -m eval.parse_cache --data data/synthetic --workers 4
 
 finetune-data:
 	uv run python -m eval.generator --n 2000 --seed 1001 --out data/train --layouts train --scan-rate 0.35 --prefix train
 	uv run python -m eval.generator --n 150 --seed 1002 --out data/valid --layouts train --scan-rate 0.35 --prefix valid
-	uv run python -m eval.parse_cache --data data/train --workers 4
-	uv run python -m eval.parse_cache --data data/valid --workers 4
+	uv run --group parsing python -m eval.parse_cache --data data/train --workers 4
+	uv run --group parsing python -m eval.parse_cache --data data/valid --workers 4
 	uv run python -m eval.finetune --train data/train --valid data/valid --out data/finetune
 
 finetune:
-	uv run mlx_lm.lora --config train/lora_qwen3_1.7b.yaml
+	uv run --group train mlx_lm.lora --config train/lora_qwen3_1.7b.yaml
 
 # the trained adapter is published as a release asset (models/ is git-ignored)
 ADAPTER_RELEASE ?= v0.2.0
@@ -74,10 +74,10 @@ fetch-adapter:
 # held-out layout never seen in training (out-of-distribution test)
 eval-data-ood:
 	uv run python -m eval.generator --n 150 --seed 2001 --out data/test_boxed --layouts boxed --scan-rate 0.35 --prefix boxed
-	uv run python -m eval.parse_cache --data data/test_boxed --workers 4
+	uv run --group parsing python -m eval.parse_cache --data data/test_boxed --workers 4
 
 serve-local:
-	uv run mlx_lm.server --model $(LOCAL_BASE) --adapter-path $(LOCAL_ADAPTER) --host 0.0.0.0 --port 8080
+	uv run --group train mlx_lm.server --model $(LOCAL_BASE) --adapter-path $(LOCAL_ADAPTER) --host 0.0.0.0 --port 8080
 
 # worker on the host instead of Docker (Docling on Apple Silicon parses like the evaluation did):
 # docker compose up -d db redis api && make serve-local && make worker-local
@@ -91,5 +91,5 @@ worker-local:
 		--worker-class rq.worker.SimpleWorker --with-scheduler invoices
 
 eval-local:
-	uv run python -m eval.run_eval --data data/synthetic --provider local --local-api openai \
+	uv run --group parsing python -m eval.run_eval --data data/synthetic --provider local --local-api openai \
 		--local-url http://localhost:8080 --local-mode plain --model default_model --workers 1
