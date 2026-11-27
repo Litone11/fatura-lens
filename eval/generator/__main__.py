@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 from core.vat import get_vat_table
-from eval.generator.dataset import generate_dataset
+from eval.generator.dataset import DEFAULT_LAYOUTS, TRAIN_LAYOUTS, generate_dataset
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -18,8 +18,19 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--out", type=Path, default=Path("data/synthetic"))
     parser.add_argument("--error-rate", type=float, default=0.15)
     parser.add_argument("--scan-rate", type=float, default=0.3)
+    parser.add_argument(
+        "--layouts",
+        default="default",
+        help="'default' (classic, modern, minimal), 'train' (adds randomised 'styled'), "
+        "or a comma-separated list, e.g. 'boxed' for the held-out layout",
+    )
+    parser.add_argument("--receipt-rate", type=float, default=0.7)
+    parser.add_argument("--prefix", default="inv", help="document id prefix")
     args = parser.parse_args(argv)
 
+    layouts = {"default": DEFAULT_LAYOUTS, "train": TRAIN_LAYOUTS}.get(
+        args.layouts, tuple(args.layouts.split(","))
+    )
     started = time.perf_counter()
     generate_dataset(
         args.n,
@@ -28,6 +39,9 @@ def main(argv: list[str] | None = None) -> None:
         seed=args.seed,
         error_rate=args.error_rate,
         scan_rate=args.scan_rate,
+        layouts=layouts,
+        receipt_rate=args.receipt_rate,
+        id_prefix=args.prefix,
     )
     elapsed = time.perf_counter() - started
     manifest = json.loads((args.out / "manifest.json").read_text())

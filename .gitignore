@@ -21,6 +21,10 @@ data/real/*
 !data/real/.gitkeep
 data/synthetic/*
 !data/synthetic/.gitkeep
+data/train/
+data/valid/
+data/test_*/
+data/finetune/
 
 # Uploaded files (runtime storage)
 storage/*
@@ -34,3 +38,6 @@ eval/results/*
 .DS_Store
 .idea/
 .vscode/
+
+# Model weights / adapters (large, local)
+models/

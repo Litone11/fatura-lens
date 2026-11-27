@@ -22,7 +22,7 @@ class Settings(BaseSettings):
     queue_name: str = "invoices"
 
     # LLM extraction
-    llm_provider: Literal["anthropic", "fake"] = "anthropic"
+    llm_provider: Literal["anthropic", "local", "fake"] = "anthropic"
     llm_model: str = "claude-opus-5-5"
     llm_effort: Effort = "medium"
     llm_max_retries: int = 2
@@ -30,6 +30,16 @@ class Settings(BaseSettings):
     llm_input: Literal["text", "text+image"] = "text+image"
     llm_max_pages: int = 3
     anthropic_api_key: SecretStr | None = None
+    # Local provider: Ollama (native API) or any OpenAI-compatible server (mlx_lm.server,
+    # llama.cpp, LM Studio, vLLM). LLM_MODEL names the local model.
+    local_llm_url: str = "http://localhost:11434"
+    local_llm_api: Literal["ollama", "openai"] = "ollama"
+    local_llm_timeout: float = 300.0
+    local_llm_num_ctx: int = 8192
+    # constrained  = JSON schema enforced by the server (base models on Ollama)
+    # schema_prompt = schema written in the prompt, free decoding
+    # plain        = short prompt only (fine-tuned models, fastest)
+    local_llm_mode: Literal["constrained", "schema_prompt", "plain"] = "constrained"
     # Fake provider (offline): reads synthetic ground truth, optionally perturbed
     fake_ground_truth_dir: Path = Path("data/synthetic")
     fake_error_rate: float = 0.0

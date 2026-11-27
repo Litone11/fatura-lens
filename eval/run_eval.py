@@ -57,6 +57,8 @@ class DocResult:
     critical_errors: list[str] = field(default_factory=list)
     failed_checks: list[str] = field(default_factory=list)
     latency_s: float = 0.0
+    parse_s: float = 0.0
+    llm_s: float = 0.0
     cost_usd: float = 0.0
     input_tokens: int = 0
     output_tokens: int = 0
@@ -77,6 +79,8 @@ class _Extracted:
     extraction: ExtractionResult | None
     latency_s: float
     error: str | None
+    parse_s: float = 0.0
+    llm_s: float = 0.0
 
 
 def _extract_one(
@@ -89,20 +93,27 @@ def _extract_one(
     started = time.perf_counter()
     data = (data_dir / truth.file).read_bytes()
     qr_payload = find_fiscal_qr(data)
+    qr_s = time.perf_counter() - started
     parsed: ParsedDocument | None = None
+    parse_s = 0.0
     if parser is not None:
+        t0 = time.perf_counter()
         with parser_lock:
             try:
                 parsed = parser.parse(data, truth.file)
             except ParsingError:
                 parsed = None
+        # a cache hit reports the original parse time so latency stays realistic
+        parse_s = parsed.seconds if parsed and parsed.seconds else time.perf_counter() - t0
     error = None
     extraction = None
+    t1 = time.perf_counter()
     try:
         extraction = extractor.extract(ExtractionInput(data, sha256_hex(data), truth.file, parsed))
     except ExtractionError as exc:
         error = str(exc)
-    return _Extracted(truth, qr_payload, extraction, time.perf_counter() - started, error)
+    llm_s = time.perf_counter() - t1
+    return _Extracted(truth, qr_payload, extraction, qr_s + parse_s + llm_s, error, parse_s, llm_s)
 
 
 def evaluate(
@@ -153,6 +164,8 @@ def evaluate(
             injected_error=truth.injected_error,
             expected_status=truth.expected_status,
             latency_s=round(item.latency_s, 3),
+            parse_s=round(item.parse_s, 3),
+            llm_s=round(item.llm_s, 3),
             qr_decoded=item.qr_payload == truth.qr_payload and item.qr_payload is not None,
             error=item.error,
         )
@@ -253,6 +266,10 @@ def summarize(results: list[DocResult], wall_s: float) -> dict[str, Any]:
         "total_cost_usd": sum(r.cost_usd for r in results),
         "latency_p50_s": percentile(latencies, 50),
         "latency_p95_s": percentile(latencies, 95),
+        "parse_p50_s": percentile([r.parse_s for r in results], 50),
+        "llm_p50_s": percentile([r.llm_s for r in results], 50),
+        "llm_p95_s": percentile([r.llm_s for r in results], 95),
+        "output_tokens_mean": _mean([float(r.output_tokens) for r in results]),
         "wall_time_s": wall_s,
         "blocking_checks": dict(
             Counter(c for r in results for c in r.failed_checks).most_common(15)
@@ -311,20 +328,28 @@ def update_readme(readme: Path, table: list[str], note: str) -> None:
 
 
 def build(
-    provider: Literal["fake", "anthropic"], parser_name: str, settings: Settings, data: Path
+    provider: Literal["fake", "anthropic", "local"],
+    parser_name: str,
+    settings: Settings,
+    data: Path,
+    cache_dir: Path | None,
 ) -> tuple[Extractor, DocumentParser | None]:
     from core.extraction.llm import AnthropicExtractor, FakeExtractor
 
     extractor: Extractor
     if provider == "fake":
         extractor = FakeExtractor(data, settings.fake_error_rate)
+    elif provider == "local":
+        from core.extraction.local import LocalExtractor
+
+        extractor = LocalExtractor(settings)
     else:
         extractor = AnthropicExtractor(settings)
     parser: DocumentParser | None = None
     if parser_name == "docling":
-        from core.extraction.parsing import get_parser
+        from core.extraction.parsing import CachedParser, get_parser
 
-        parser = get_parser()
+        parser = CachedParser(get_parser, cache_dir) if cache_dir else get_parser()
     return extractor, parser
 
 
@@ -333,9 +358,16 @@ def main(argv: list[str] | None = None) -> None:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     ap.add_argument("--data", type=Path, default=Path("data/synthetic"))
-    ap.add_argument("--provider", choices=["fake", "anthropic"], default="fake")
+    ap.add_argument("--provider", choices=["fake", "anthropic", "local"], default="fake")
     ap.add_argument("--parser", choices=["docling", "none"], default=None,
-                    help="default: docling for anthropic, none for fake")  # fmt: skip
+                    help="default: docling for real providers, none for fake")  # fmt: skip
+    ap.add_argument("--parse-cache", type=Path, default=None,
+                    help="default: <data>/.parsed; 'none' disables")  # fmt: skip
+    ap.add_argument("--local-url", default=None)
+    ap.add_argument("--local-api", choices=["ollama", "openai"], default=None)
+    ap.add_argument("--llm-input", choices=["text", "text+image"], default=None)
+    ap.add_argument("--local-mode", choices=["constrained", "schema_prompt", "plain"],
+                    default=None, help="local: how the output format is enforced")  # fmt: skip
     ap.add_argument("--fake-error-rate", type=float, default=None)
     ap.add_argument("--model", default=None)
     ap.add_argument("--effort", default=None)
@@ -358,23 +390,39 @@ def main(argv: list[str] | None = None) -> None:
         overrides["llm_effort"] = args.effort
     if args.fake_error_rate is not None:
         overrides["fake_error_rate"] = args.fake_error_rate
+    if args.local_url:
+        overrides["local_llm_url"] = args.local_url
+    if args.local_api:
+        overrides["local_llm_api"] = args.local_api
+    if args.llm_input:
+        overrides["llm_input"] = args.llm_input
+    elif args.provider == "local":
+        overrides["llm_input"] = "text"
+    if args.local_mode:
+        overrides["local_llm_mode"] = args.local_mode
     settings = get_settings().model_copy(update=overrides)
-    parser_name = args.parser or ("docling" if args.provider == "anthropic" else "none")
-    extractor, parser = build(args.provider, parser_name, settings, args.data)
+    parser_name = args.parser or ("none" if args.provider == "fake" else "docling")
+    cache_dir = (
+        None if str(args.parse_cache) == "none" else (args.parse_cache or args.data / ".parsed")
+    )
+    extractor, parser = build(args.provider, parser_name, settings, args.data, cache_dir)
 
     results, summary = evaluate(
         args.data, extractor, parser, limit=args.limit, workers=args.workers,
-        max_cost=args.max_cost if args.provider != "fake" else None,
+        max_cost=args.max_cost if args.provider == "anthropic" else None,
     )  # fmt: skip
     model = settings.llm_model if args.provider != "fake" else "fake"
+    safe_model = model.replace("/", "_").replace(":", "-")
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     config = {
         "provider": args.provider, "model": model, "effort": settings.llm_effort,
         "parser": parser_name, "llm_input": settings.llm_input, "data": str(args.data),
+        "local_api": settings.local_llm_api if args.provider == "local" else None,
+        "local_mode": settings.local_llm_mode if args.provider == "local" else None,
         "fake_error_rate": settings.fake_error_rate if args.provider == "fake" else None,
     }  # fmt: skip
     args.out.mkdir(parents=True, exist_ok=True)
-    out_file = args.out / f"{stamp}_{args.provider}_{model}.json"
+    out_file = args.out / f"{stamp}_{args.provider}_{safe_model}.json"
     out_file.write_text(
         json.dumps(
             {"config": config, "summary": summary, "documents": [asdict(r) for r in results]},

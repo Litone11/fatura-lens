@@ -286,7 +286,7 @@ def receipt(inv: SynthInvoice) -> bytes:
     """Narrow till-receipt style (talão), monospaced."""
     page_w = 80 * mm
     line_h = 3.8 * mm
-    n = 22 + 2 * len(inv.lines) + len(inv.vat_rows) + len(inv.notes)
+    n = 24 + 2 * len(inv.lines) + len(inv.vat_rows) + len(inv.notes)
     page_h = n * line_h + 50 * mm
     buf = io.BytesIO()
     c = Canvas(buf, pagesize=(page_w, page_h))
@@ -312,6 +312,10 @@ def receipt(inv: SynthInvoice) -> bytes:
     center("-" * 40)
     center(f"{inv.doc_label} {inv.doc_number}", "Courier-Bold")
     center(f"Data: {fmt_date(inv.issue_date, 'iso')}")
+    if inv.due_date:
+        center(f"Vencimento: {fmt_date(inv.due_date, 'iso')}")
+    if inv.payment_terms:
+        center(inv.payment_terms)
     center(f"Cliente NIF: {inv.buyer.nif}")
     if inv.buyer.address:
         center(inv.buyer.name)

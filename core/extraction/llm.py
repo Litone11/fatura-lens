@@ -362,4 +362,8 @@ def get_extractor(settings: Settings | None = None) -> Extractor:
     settings = settings or get_settings()
     if settings.llm_provider == "fake":
         return FakeExtractor(settings.fake_ground_truth_dir, settings.fake_error_rate)
+    if settings.llm_provider == "local":
+        from core.extraction.local import LocalExtractor
+
+        return LocalExtractor(settings)
     return AnthropicExtractor(settings)

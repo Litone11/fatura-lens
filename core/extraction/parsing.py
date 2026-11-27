@@ -9,10 +9,15 @@ highlight where a value was read.
 from __future__ import annotations
 
 import functools
+import hashlib
 import io
+import json
 import logging
+import time
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
-from typing import Any, Protocol
+from pathlib import Path
+from typing import Any, Literal, Protocol
 
 from core.documents import is_pdf, load_page_images, page_count
 
@@ -37,6 +42,7 @@ class ParsedDocument:
     page_count: int
     parser: str
     boxes: list[TextBox] = field(default_factory=list)
+    seconds: float | None = None  # time the parse took (kept in the cache for reporting)
 
     @property
     def chars_per_page(self) -> float:
@@ -62,9 +68,20 @@ class ParsingError(RuntimeError):
 class DoclingParser:
     name = "docling"
 
-    def __init__(self, ocr_lang: tuple[str, ...] = ("pt", "en")) -> None:
+    def __init__(
+        self, ocr_model_size: Literal["tiny", "small", "medium"] = "tiny", fast_tables: bool = True
+    ) -> None:
+        """Defaults tuned on the synthetic set: RapidOCR on ONNX Runtime with the "tiny"
+        models is ~3x faster on scans than the torch default with the same read rate,
+        and the fast TableFormer mode costs little accuracy on invoice tables."""
+        import importlib.util
+
         from docling.datamodel.base_models import InputFormat
-        from docling.datamodel.pipeline_options import PdfPipelineOptions
+        from docling.datamodel.pipeline_options import (
+            PdfPipelineOptions,
+            RapidOcrOptions,
+            TableFormerMode,
+        )
         from docling.document_converter import (
             DocumentConverter,
             ImageFormatOption,
@@ -72,7 +89,10 @@ class DoclingParser:
         )
 
         options = PdfPipelineOptions(do_ocr=True, do_table_structure=True)
-        options.ocr_options.lang = list(ocr_lang)
+        if importlib.util.find_spec("onnxruntime") is not None:
+            options.ocr_options = RapidOcrOptions(backend="onnxruntime", model_size=ocr_model_size)
+        if fast_tables:
+            setattr(options.table_structure_options, "mode", TableFormerMode.FAST)  # noqa: B010
         self._converter = DocumentConverter(
             allowed_formats=[InputFormat.PDF, InputFormat.IMAGE],
             format_options={
@@ -86,6 +106,7 @@ class DoclingParser:
 
         if "." not in filename:
             filename += ".pdf" if is_pdf(data) else ".png"
+        started = time.perf_counter()
         try:
             result = self._converter.convert(DocumentStream(name=filename, stream=io.BytesIO(data)))
         except Exception as exc:  # docling raises a variety of exception types
@@ -96,6 +117,7 @@ class DoclingParser:
             page_count=len(doc.pages) or page_count(data),
             parser=self.name,
             boxes=_docling_boxes(doc),
+            seconds=round(time.perf_counter() - started, 3),
         )
 
 
@@ -171,6 +193,59 @@ class PaddleOcrParser:
                 )
             lines.append("")
         return ParsedDocument("\n".join(lines), len(pages), self.name, boxes)
+
+
+# --------------------------------------------------------------------------- caching
+
+
+class CachedParser:
+    """Disk cache keyed by document hash: evaluation and fine-tuning re-read the same
+    documents many times, and parsing (OCR) dominates their run time."""
+
+    def __init__(self, factory: Callable[[], DocumentParser], cache_dir: Path) -> None:
+        self._factory = factory
+        self._parser: DocumentParser | None = None
+        self.cache_dir = cache_dir
+        self.name = "cached"
+
+    def path_for(self, data: bytes) -> Path:
+        return self.cache_dir / f"{hashlib.sha256(data).hexdigest()}.json"
+
+    def get(self, data: bytes) -> ParsedDocument | None:
+        path = self.path_for(data)
+        if not path.exists():
+            return None
+        raw = json.loads(path.read_text())
+        return ParsedDocument(
+            markdown=raw["markdown"],
+            page_count=raw["page_count"],
+            parser=raw["parser"],
+            boxes=[TextBox(**b) for b in raw.get("boxes", [])],
+            seconds=raw.get("seconds"),
+        )
+
+    def put(self, data: bytes, parsed: ParsedDocument) -> None:
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "markdown": parsed.markdown,
+            "page_count": parsed.page_count,
+            "parser": parsed.parser,
+            "boxes": parsed.boxes_json(),
+            "seconds": parsed.seconds,
+        }
+        tmp = self.path_for(data).with_suffix(".tmp")
+        tmp.write_text(json.dumps(payload, ensure_ascii=False))
+        tmp.replace(self.path_for(data))
+
+    def parse(self, data: bytes, filename: str = "document") -> ParsedDocument:
+        cached = self.get(data)
+        if cached is not None:
+            return cached
+        if self._parser is None:
+            self._parser = self._factory()
+        parsed = self._parser.parse(data, filename)
+        self.put(data, parsed)
+        return parsed
 
 
 # --------------------------------------------------------------------------- composition

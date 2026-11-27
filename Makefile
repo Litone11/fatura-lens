@@ -37,3 +37,27 @@ eval:
 
 eval-real:
 	uv run python -m eval.run_eval --data data/synthetic --provider anthropic --limit 20 --max-cost 2
+
+# ---------------------------------------------------------------- local models
+LOCAL_ADAPTER ?= models/faturalens-qwen3-1.7b-lora
+LOCAL_BASE ?= mlx-community/Qwen3-1.7B-4bit
+
+parse-cache:
+	uv run python -m eval.parse_cache --data data/synthetic --workers 4
+
+finetune-data:
+	uv run python -m eval.generator --n 2000 --seed 1001 --out data/train --layouts train --scan-rate 0.35 --prefix train
+	uv run python -m eval.generator --n 150 --seed 1002 --out data/valid --layouts train --scan-rate 0.35 --prefix valid
+	uv run python -m eval.parse_cache --data data/train --workers 4
+	uv run python -m eval.parse_cache --data data/valid --workers 4
+	uv run python -m eval.finetune --train data/train --valid data/valid --out data/finetune
+
+finetune:
+	uv run mlx_lm.lora --config train/lora_qwen3_1.7b.yaml
+
+serve-local:
+	uv run mlx_lm.server --model $(LOCAL_BASE) --adapter-path $(LOCAL_ADAPTER) --host 0.0.0.0 --port 8080
+
+eval-local:
+	uv run python -m eval.run_eval --data data/synthetic --provider local --local-api openai \
+		--local-url http://localhost:8080 --local-mode plain --model default_model --workers 1

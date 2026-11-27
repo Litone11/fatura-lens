@@ -44,6 +44,7 @@ eval = [
 parsing = [
     "docling>=2.10",
     # listed explicitly so the CPU-only index below applies on Linux
+    "onnxruntime>=1.20",
     "torch>=2.5",
     "torchvision>=0.20",
 ]
@@ -53,6 +54,10 @@ ocr = [
 ]
 ui = [
     "streamlit>=1.40",
+]
+# Fine-tuning local models with MLX (Apple Silicon only)
+train = [
+    "mlx-lm>=0.32; sys_platform == 'darwin' and platform_machine == 'arm64'",
 ]
 
 [tool.uv]

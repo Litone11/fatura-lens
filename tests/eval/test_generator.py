@@ -10,8 +10,8 @@ from core.qr.decoder import find_fiscal_qr
 from core.qr.parser import parse_qr
 from core.vat import get_vat_table
 from eval.generator.builder import ERROR_TYPES, InvoiceFactory
-from eval.generator.dataset import generate_dataset, load_ground_truth
-from eval.generator.render import LAYOUTS, fmt_money
+from eval.generator.dataset import ALL_LAYOUTS, generate_dataset, load_ground_truth
+from eval.generator.render import fmt_money
 
 TODAY = date(2026, 11, 27)
 
@@ -73,10 +73,10 @@ def test_injected_errors(error: str) -> None:
             assert inv.qr_payload is None
 
 
-@pytest.mark.parametrize("layout", sorted(LAYOUTS))
+@pytest.mark.parametrize("layout", sorted(ALL_LAYOUTS))
 def test_layouts_render_pdf_with_readable_qr(layout: str) -> None:
     inv = factory(5).invoice()
-    pdf = LAYOUTS[layout](inv)
+    pdf = ALL_LAYOUTS[layout](inv)
     assert pdf.startswith(b"%PDF")
     assert find_fiscal_qr(pdf) == inv.qr_payload
 
@@ -107,3 +107,22 @@ def test_decoder_reads_every_generated_qr(synthetic_dir: Path) -> None:
     for t in load_ground_truth(synthetic_dir):
         data = (synthetic_dir / t.file).read_bytes()
         assert find_fiscal_qr(data) == t.qr_payload, (t.id, t.variant, t.layout)
+
+
+def test_styled_layouts_vary_but_keep_values() -> None:
+    from eval.generator.styled import Style
+
+    styles = {Style.draw(random.Random(seed)).labels["gross"] for seed in range(40)}
+    assert len(styles) > 2
+    # the style drawn for a given seed is reproducible (PDF bytes embed a timestamp)
+    assert Style.draw(random.Random(1)).labels == Style.draw(random.Random(1)).labels
+
+
+def test_dataset_layout_selection(tmp_path: Path) -> None:
+    truths = generate_dataset(
+        8, tmp_path, get_vat_table(), seed=5, today=TODAY, layouts=("boxed",), receipt_rate=0,
+        id_prefix="boxed",
+    )  # fmt: skip
+    assert {t.layout for t in truths if t.injected_error != "duplicate"} == {"boxed"}
+    assert all(t.id.startswith("boxed_") for t in truths)
+    assert len(load_ground_truth(tmp_path)) == 8

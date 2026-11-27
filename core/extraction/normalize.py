@@ -101,6 +101,11 @@ def _nif(text: str | None) -> str | None:
     return normalize_nif(text) or None
 
 
+def _currency(text: str | None) -> str:
+    value = (text or "EUR").strip().upper()
+    return {"€": "EUR", "EURO": "EUR", "EUROS": "EUR"}.get(value, value)[:3] or "EUR"
+
+
 def normalize(extracted: ExtractedInvoice) -> NormalizedInvoice:
     return NormalizedInvoice(
         supplier_name=_clean(extracted.supplier.name),
@@ -115,7 +120,7 @@ def normalize(extracted: ExtractedInvoice) -> NormalizedInvoice:
         issue_date=parse_date(extracted.issue_date, "issue_date"),
         due_date=parse_date(extracted.due_date, "due_date"),
         payment_terms=_clean(extracted.payment_terms),
-        currency=(extracted.currency or "EUR").strip().upper(),
+        currency=_currency(extracted.currency),
         net_total=to_decimal(extracted.net_total),
         tax_total=to_decimal(extracted.tax_total),
         gross_total=to_decimal(extracted.gross_total),

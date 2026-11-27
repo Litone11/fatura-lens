@@ -4,6 +4,8 @@ x-app-env: &app-env
   STORAGE_DIR: /app/storage
   # override from the shell, e.g. `LLM_PROVIDER=fake docker compose up` (offline demo)
   LLM_PROVIDER: ${LLM_PROVIDER:-anthropic}
+  # local models (LLM_PROVIDER=local): Ollama / mlx_lm.server running on the host
+  LOCAL_LLM_URL: ${LOCAL_LLM_URL:-http://host.docker.internal:11434}
 
 services:
   db:
@@ -62,6 +64,8 @@ services:
     build:
       context: .
       target: worker
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     env_file:
       - path: .env
         required: false
