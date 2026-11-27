@@ -1,0 +1,23 @@
+# Validation policy. An invoice is auto-approved only when no check with a blocking
+# severity fails ("fail closed").
+blocking_severities: [error, warning]
+
+# Monetary tolerance for a single amount, plus an allowance per summed item
+# (per-line rounding can legitimately add up to a few cents).
+tolerance: 0.01
+sum_tolerance_per_item: 0.01
+
+duplicates:
+  window_days: 7          # fuzzy match: issue dates at most this far apart
+  name_threshold: 90      # fuzzy supplier-name similarity (0-100) when NIFs are missing
+
+anomalies:
+  min_history: 5          # previous invoices of the supplier needed for the outlier check
+  mad_multiplier: 6       # |amount - median| > k * MAD  →  outlier
+  min_relative_spread: 0.10
+
+# Per-check severity overrides (check_name: error | warning | info).
+severity_overrides:
+  # A first invoice from a new supplier is flagged but does not block auto-approval
+  # on its own: the QR + arithmetic checks already guarantee the data is right.
+  anomaly.unknown_supplier: info
