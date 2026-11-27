@@ -124,6 +124,11 @@ class Invoice(TimestampMixin, Base):
 
     # Processing artefacts
     qr_payload: Mapped[str | None] = mapped_column(Text)
+    parser: Mapped[str | None] = mapped_column(String(30))
+    parsed_text: Mapped[str | None] = mapped_column(Text)
+    text_boxes: Mapped[list[dict[str, Any]] | None] = mapped_column(JsonDoc)
+    llm_provider: Mapped[str | None] = mapped_column(String(30))
+    llm_attempts: Mapped[int | None] = mapped_column(Integer)
     extraction: Mapped[dict[str, Any] | None] = mapped_column(JsonDoc)
     corrections: Mapped[dict[str, Any] | None] = mapped_column(JsonDoc)
     duplicate_of_id: Mapped[int | None] = mapped_column(ForeignKey("invoices.id"))

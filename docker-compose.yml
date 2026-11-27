@@ -2,6 +2,8 @@ x-app-env: &app-env
   DATABASE_URL: postgresql+psycopg://fatura:fatura@db:5432/fatura
   REDIS_URL: redis://redis:6379/0
   STORAGE_DIR: /app/storage
+  # override from the shell, e.g. `LLM_PROVIDER=fake docker compose up` (offline demo)
+  LLM_PROVIDER: ${LLM_PROVIDER:-anthropic}
 
 services:
   db:

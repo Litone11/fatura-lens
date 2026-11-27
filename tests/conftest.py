@@ -6,6 +6,7 @@ from __future__ import annotations
 import os
 from collections.abc import Iterator
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 from alembic import command
@@ -16,6 +17,10 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from core.settings import get_settings
+
+if TYPE_CHECKING:
+    from core.extraction.parsing import ParsedDocument
+    from worker.pipeline import PipelineDeps
 
 
 def alembic_config(url: str) -> Config:
@@ -75,3 +80,36 @@ def synthetic_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
     out = tmp_path_factory.mktemp("synthetic")
     generate_dataset(30, out, get_vat_table(), seed=7, error_rate=0.35, scan_rate=0.4)
     return out
+
+
+class StubParser:
+    """Fast stand-in for Docling in pipeline/API tests (the fake extractor ignores text)."""
+
+    name = "stub"
+
+    def parse(self, data: bytes, filename: str = "document") -> ParsedDocument:
+        from core.extraction.parsing import ParsedDocument, TextBox
+
+        return ParsedDocument("stub text", 1, "stub", [TextBox(1, "Total", 0.6, 0.5, 0.9, 0.53)])
+
+
+def pipeline_deps(synthetic_dir: Path, storage_dir: Path, **policy: object) -> PipelineDeps:
+    from datetime import date
+
+    from core.extraction.llm import FakeExtractor
+    from core.storage import Storage
+    from core.validation.engine import AnomalyPolicy, ValidationPolicy
+    from worker.pipeline import PipelineDeps
+
+    return PipelineDeps(
+        parser=StubParser(),
+        extractor=FakeExtractor(synthetic_dir),
+        storage=Storage(storage_dir),
+        # disable the statistical outlier check so expectations are deterministic
+        policy=ValidationPolicy(
+            anomalies=AnomalyPolicy(min_history=10_000),
+            severity_overrides={"anomaly.unknown_supplier": "info"},
+            **policy,
+        ),
+        today=date.today(),
+    )

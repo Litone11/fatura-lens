@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import FastAPI, Response, status
+from fastapi import Depends, FastAPI, Response, status
 from pydantic import BaseModel
 from sqlalchemy import text
 
+from api.deps import require_api_key
+from api.routes import invoices, review, stats
 from db.session import get_engine
 from worker.queue import get_redis
 
@@ -19,6 +21,11 @@ app = FastAPI(
     description="Portuguese invoice processing: LLM extraction cross-validated against the "
     "ATCUD fiscal QR code.",
 )
+
+_auth = [Depends(require_api_key)]
+app.include_router(invoices.router, dependencies=_auth)
+app.include_router(review.router, dependencies=_auth)
+app.include_router(stats.router, dependencies=_auth)
 
 
 class Health(BaseModel):
