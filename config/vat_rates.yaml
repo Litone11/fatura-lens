@@ -1,0 +1,27 @@
+# Portuguese VAT (IVA) rates by fiscal region, with effective dates (percent).
+# Sources checked 2026-11: CIVA art. 18.º, Portal das Finanças, InvoiceXpress (updated 2026-02-13).
+# NOTE: sources disagree on Madeira's reduced rate (4% since 2024-10-01 vs 5%); 4% is used here.
+# Confirm against the law in force before production use.
+PT:
+  - effective_from: 2011-01-01
+    reduced: 6
+    intermediate: 13
+    normal: 23
+PT-AC:
+  - effective_from: 2015-01-01
+    reduced: 4
+    intermediate: 9
+    normal: 18
+  - effective_from: 2021-07-01
+    reduced: 4
+    intermediate: 9
+    normal: 16
+PT-MA:
+  - effective_from: 2012-04-01
+    reduced: 5
+    intermediate: 12
+    normal: 22
+  - effective_from: 2024-10-01
+    reduced: 4
+    intermediate: 12
+    normal: 22

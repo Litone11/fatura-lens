@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 from alembic import command
@@ -63,3 +64,14 @@ def db_session(migrated_engine: Engine) -> Iterator[Session]:
         session.close()
         transaction.rollback()
         connection.close()
+
+
+@pytest.fixture(scope="session")
+def synthetic_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A small deterministic synthetic dataset shared by generator/pipeline/eval tests."""
+    from core.vat import get_vat_table
+    from eval.generator.dataset import generate_dataset
+
+    out = tmp_path_factory.mktemp("synthetic")
+    generate_dataset(30, out, get_vat_table(), seed=7, error_rate=0.35, scan_rate=0.4)
+    return out
