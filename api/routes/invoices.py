@@ -23,7 +23,7 @@ from core.qr.parser import QRParseError, parse_qr
 from core.settings import get_settings
 from core.storage import Storage
 from db import repository
-from db.models import Invoice, InvoiceStatus, Supplier, ValidationResult
+from db.models import Invoice, InvoiceStatus, Severity, Supplier, ValidationResult
 from db.session import get_session
 
 router = APIRouter(prefix="/invoices", tags=["invoices"])
@@ -38,10 +38,21 @@ def _failed_counts(session: Session, ids: list[int]) -> dict[int, int]:
         return {}
     rows = session.execute(
         select(ValidationResult.invoice_id, func.count())
-        .where(ValidationResult.invoice_id.in_(ids), ValidationResult.passed.is_(False))
+        .where(
+            ValidationResult.invoice_id.in_(ids),
+            ValidationResult.passed.is_(False),
+            ValidationResult.severity != Severity.INFO,
+        )
         .group_by(ValidationResult.invoice_id)
     ).all()
     return dict(rows)
+
+
+def blocking_failures(invoice: Invoice) -> int:
+    """Failed checks that block auto-approval (informational flags are not counted)."""
+    return sum(
+        1 for r in invoice.validation_results if not r.passed and r.severity != Severity.INFO
+    )
 
 
 def summary(invoice: Invoice, failed: int = 0) -> InvoiceSummary:
@@ -71,7 +82,7 @@ def _qr(invoice: Invoice) -> tuple[dict[str, Any] | None, str | None]:
 
 def detail(invoice: Invoice, storage: Storage | None = None) -> InvoiceDetail:
     qr, qr_error = _qr(invoice)
-    failed = sum(1 for r in invoice.validation_results if not r.passed)
+    failed = blocking_failures(invoice)
     pages = None
     if storage is not None:
         try:

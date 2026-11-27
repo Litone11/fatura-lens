@@ -75,10 +75,10 @@ known-first-party = ["api", "core", "db", "eval", "ui", "worker"]
 python_version = "3.12"
 strict = true
 plugins = ["pydantic.mypy"]
-exclude = ["db/migrations/", "ui/"]
+exclude = ["db/migrations/"]
 
 [[tool.mypy.overrides]]
-module = ["pyzbar.*", "rq.*", "reportlab.*", "segno.*", "faker.*", "docling.*", "paddleocr.*", "pypdfium2.*", "rapidfuzz.*"]
+module = ["pandas.*", "pyzbar.*", "rq.*", "reportlab.*", "segno.*", "faker.*", "docling.*", "paddleocr.*", "pypdfium2.*", "rapidfuzz.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from sqlalchemy import text
 
 from api.deps import require_api_key
-from api.routes import invoices, review, stats
+from api.routes import export, invoices, review, stats
 from db.session import get_engine
 from worker.queue import get_redis
 
@@ -26,6 +26,7 @@ _auth = [Depends(require_api_key)]
 app.include_router(invoices.router, dependencies=_auth)
 app.include_router(review.router, dependencies=_auth)
 app.include_router(stats.router, dependencies=_auth)
+app.include_router(export.router, dependencies=_auth)
 
 
 class Health(BaseModel):

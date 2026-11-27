@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from api.deps import get_storage
-from api.routes.invoices import detail, load_or_404, summary
+from api.routes.invoices import blocking_failures, detail, load_or_404, summary
 from api.schemas import InvoiceDetail, InvoiceSummary, ReviewRequest
 from core.nif import normalize_nif
 from core.storage import Storage
@@ -41,7 +41,7 @@ def review_queue(
         .order_by(Invoice.created_at)
         .limit(limit)
     ).all()
-    return [summary(i, sum(1 for r in i.validation_results if not r.passed)) for i in invoices]
+    return [summary(i, blocking_failures(i)) for i in invoices]
 
 
 def _apply_corrections(session: Session, invoice: Invoice, corrections: dict[str, Any]) -> None:

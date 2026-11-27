@@ -29,7 +29,7 @@ class DuplicatePolicy(BaseModel):
 
 
 class AnomalyPolicy(BaseModel):
-    min_history: int = 5
+    min_history: int = 10
     z_threshold: float = 3.5
     min_log_spread: float = 0.10
 

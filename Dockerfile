@@ -18,7 +18,7 @@ COPY pyproject.toml uv.lock ./
 
 FROM base AS api
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-install-project --no-default-groups --group dev --group eval
+    uv sync --frozen --no-install-project --no-default-groups --group dev --group eval --group ui
 COPY . .
 EXPOSE 8000
 CMD ["sh", "-c", "alembic upgrade head && uvicorn api.main:app --host 0.0.0.0 --port 8000"]

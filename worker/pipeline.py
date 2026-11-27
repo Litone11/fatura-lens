@@ -189,6 +189,13 @@ def _clear_previous_results(session: Session, invoice: Invoice) -> None:
         )
     )
     session.expire(invoice, ["lines", "vat_breakdown", "validation_results", "review_tasks"])
+    # artefacts of a previous run must not survive a reprocess that fails to produce them
+    for attr in (
+        "qr_payload", "parser", "parsed_text", "text_boxes", "extraction", "llm_provider",
+        "llm_model", "llm_input_tokens", "llm_output_tokens", "llm_cost", "llm_attempts",
+        "duplicate_of_id",
+    ):  # fmt: skip
+        setattr(invoice, attr, None)
 
 
 def _store_extraction(invoice: Invoice, extraction: ExtractionResult) -> None:

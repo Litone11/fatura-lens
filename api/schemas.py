@@ -70,7 +70,7 @@ class InvoiceSummary(BaseModel):
     doc_number: str | None
     issue_date: date | None
     gross_total: Decimal | None
-    failed_checks: int
+    failed_checks: int = Field(description="failed checks that block auto-approval")
     created_at: datetime
     processed_at: datetime | None
 

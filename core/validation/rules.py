@@ -51,7 +51,10 @@ def _check(
     field: str | None = None,
     message: str | None = None,
 ) -> CheckResult:
-    return CheckResult(name, passed, severity, _s(expected), _s(actual), field, message)
+    # messages explain failures; a passed check carries none (they would read as errors)
+    return CheckResult(
+        name, passed, severity, _s(expected), _s(actual), field, None if passed else message
+    )
 
 
 def _region(ctx: ValidationContext) -> FiscalRegion:

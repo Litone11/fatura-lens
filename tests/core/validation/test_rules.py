@@ -10,7 +10,13 @@ from core.extraction.normalize import NormalizedInvoice, NormalizedLine, Normali
 from core.qr.builder import build_qr
 from core.qr.parser import parse_qr
 from core.qr.schema import FiscalQR, VatBlock
-from core.validation.engine import ValidationPolicy, ValidationReport, make_context, run_validation
+from core.validation.engine import (
+    AnomalyPolicy,
+    ValidationPolicy,
+    ValidationReport,
+    make_context,
+    run_validation,
+)
 from core.validation.types import Severity
 
 TODAY = date(2026, 11, 27)
@@ -221,10 +227,20 @@ def test_unknown_supplier_override_is_non_blocking() -> None:
 
 
 def test_amount_outlier() -> None:
-    history = SupplierHistory(True, [D("130"), D("135"), D("128"), D("140"), D("133")])
-    assert "anomaly.amount_outlier" not in failed(validate(supplier_history=history))
-    small = SupplierHistory(True, [D("10"), D("12"), D("11"), D("9"), D("10")])
-    assert "anomaly.amount_outlier" in failed(validate(supplier_history=small))
+    policy = ValidationPolicy(anomalies=AnomalyPolicy(min_history=5))
+
+    def check(history: list[Decimal]) -> set[str]:
+        ctx = make_context(
+            build_qr(QR), EXTRACTED, today=TODAY, policy=policy,
+            supplier_history=SupplierHistory(True, history),
+        )  # fmt: skip
+        return failed(run_validation(ctx))
+
+    assert "anomaly.amount_outlier" not in check([D("130"), D("135"), D("128"), D("140"), D("133")])
+    assert "anomaly.amount_outlier" in check([D("10"), D("12"), D("11"), D("9"), D("10")])
+    # not enough history with the default policy → check skipped
+    short = SupplierHistory(True, [D("10")] * 5)
+    assert "anomaly.amount_outlier" not in failed(validate(supplier_history=short))
 
 
 def test_payload_round_trip_used() -> None:

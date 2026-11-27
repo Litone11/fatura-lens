@@ -12,7 +12,8 @@ duplicates:
   name_threshold: 90      # fuzzy supplier-name similarity (0-100) when NIFs are missing
 
 anomalies:
-  min_history: 5          # previous approved invoices of the supplier needed for the check
+  min_history: 10         # previous approved invoices of the supplier needed for the check
+                          # (with fewer, the spread estimate is too noisy: many false flags)
   z_threshold: 3.5        # modified z-score on log(amount) above which it is an outlier
   min_log_spread: 0.10    # MAD floor in log space (≈ ±10%) for fixed-fee suppliers
 

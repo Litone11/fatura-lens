@@ -155,3 +155,20 @@ def test_unexpected_error_marks_failed(
     assert process_invoice(db_session, invoice.id, deps) is InvoiceStatus.FAILED
     assert invoice.error is not None
     assert "FileNotFoundError" in invoice.error
+
+
+def test_reprocess_clears_stale_extraction(
+    db_session: Session, synthetic_dir: Path, tmp_path: Path
+) -> None:
+    deps = pipeline_deps(synthetic_dir, tmp_path)
+    truth = next(t for t in load_ground_truth(synthetic_dir) if t.injected_error is None)
+    invoice = add_invoice(db_session, deps.storage, synthetic_dir / truth.file)
+    process_invoice(db_session, invoice.id, deps)
+    assert invoice.extraction is not None
+    invoice.status = InvoiceStatus.PENDING
+    db_session.flush()
+    deps.extractor = BrokenExtractor(retryable=False)
+    assert process_invoice(db_session, invoice.id, deps) is InvoiceStatus.NEEDS_REVIEW
+    assert invoice.extraction is None
+    assert invoice.llm_provider is None
+    assert invoice.lines == []
