@@ -1,5 +1,5 @@
 .PHONY: install fmt lint typecheck test test-all up down logs eval-data eval eval-real \
-	parse-cache finetune-data finetune fetch-adapter serve-local eval-local eval-data-ood
+	parse-cache finetune-data finetune fetch-adapter serve-local worker-local eval-local eval-data-ood
 
 install:
 	uv sync
@@ -68,6 +68,15 @@ eval-data-ood:
 
 serve-local:
 	uv run mlx_lm.server --model $(LOCAL_BASE) --adapter-path $(LOCAL_ADAPTER) --host 0.0.0.0 --port 8080
+
+# worker on the host instead of Docker (Docling on Apple Silicon parses like the evaluation did):
+# docker compose up -d db redis api ui && make serve-local && make worker-local
+# SimpleWorker: no fork per job (fork + MPS is unsafe on macOS, and models stay loaded)
+worker-local:
+	DATABASE_URL=postgresql+psycopg://fatura:fatura@localhost:5432/fatura REDIS_URL=redis://localhost:6379/0 \
+		STORAGE_DIR=storage LOCAL_LLM_URL=http://localhost:8080 \
+		uv run --group parsing rq worker --url redis://localhost:6379/0 \
+		--worker-class rq.worker.SimpleWorker --with-scheduler invoices
 
 eval-local:
 	uv run python -m eval.run_eval --data data/synthetic --provider local --local-api openai \
