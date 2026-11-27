@@ -84,7 +84,7 @@ ignore_missing_imports = true
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
-addopts = "-ra --strict-markers"
+addopts = "-ra --strict-markers -m \"not llm\""
 markers = [
     "db: needs a reachable PostgreSQL (DATABASE_URL)",
     "parsing: needs the docling parsing group installed",

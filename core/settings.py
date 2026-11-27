@@ -24,10 +24,15 @@ class Settings(BaseSettings):
     # LLM extraction
     llm_provider: Literal["anthropic", "fake"] = "anthropic"
     llm_model: str = "claude-opus-5-5"
-    llm_effort: Effort = "low"
+    llm_effort: Effort = "medium"
     llm_max_retries: int = 2
     llm_max_tokens: int = 16000
+    llm_input: Literal["text", "text+image"] = "text+image"
+    llm_max_pages: int = 3
     anthropic_api_key: SecretStr | None = None
+    # Fake provider (offline): reads synthetic ground truth, optionally perturbed
+    fake_ground_truth_dir: Path = Path("data/synthetic")
+    fake_error_rate: float = 0.0
 
     # Validation / reference data
     validation_config: Path = Path("config/validation.yaml")
