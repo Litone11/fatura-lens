@@ -1,14 +1,14 @@
 # Deploying FaturaLens on a cloud VM
 
-This guide deploys the full stack (Postgres, Redis, API, worker, review UI) behind
+This guide deploys the full stack (Postgres, Redis, API with the review website, worker) behind
 [Caddy](https://caddyserver.com/) with automatic HTTPS on a single VM.
 
 ## 1. Server
 
 * Ubuntu 24.04 LTS, **≥ 4 vCPU / 8 GB RAM** (Docling's layout + OCR models run on CPU and
   use ~2-3 GB per worker), 40 GB disk.
-* A domain with two DNS `A` records pointing to the VM: `fatura.example.com` (UI) and
-  `api.fatura.example.com` (API).
+* A domain with a DNS `A` record pointing to the VM, e.g. `fatura.example.com`. The website
+  and the REST API are both served there.
 * Firewall: allow 22, 80 and 443 only.
 
 ```bash
@@ -33,7 +33,7 @@ Edit `.env`:
 | `POSTGRES_PASSWORD` | a long random string (`openssl rand -hex 24`) |
 | `API_KEY` | a long random string — clients send it as `X-API-Key` |
 | `ANTHROPIC_API_KEY` | your LLM API key |
-| `UI_USER` / `UI_PASSWORD_HASH` | login for the review UI; hash with `docker run --rm caddy:2 caddy hash-password --plaintext '…'` (escape `$` as `$$`) |
+| `SECRET_KEY` | a long random string (`openssl rand -hex 32`) — signs the website's sign-in cookie |
 | `WEBHOOK_URL` / `WEBHOOK_SECRET` | optional ERP webhook |
 
 ## 3. Start
@@ -41,8 +41,18 @@ Edit `.env`:
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 docker compose -f docker-compose.yml -f docker-compose.prod.yml ps
-curl -H "X-API-Key: $API_KEY" https://api.fatura.example.com/stats
+curl -H "X-API-Key: $API_KEY" https://fatura.example.com/stats
 ```
+
+Create the first website account **before** sharing the address (until one exists, the
+sign-in page offers to create it):
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.prod.yml exec api \
+  python -m web.users add ana@empresa.pt "Ana Silva"
+```
+
+Other commands: `python -m web.users list | password <email> | disable <email>`.
 
 Migrations run automatically when the `api` container starts. Scale workers with
 `--scale worker=2` if the queue grows (each needs ~3 GB RAM).

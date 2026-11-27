@@ -38,7 +38,7 @@ The result: automation you can actually trust, with a measurable auto-approval r
   - Grounding: the reported total must be printed in the document text (a model that computes net + VAT instead of reading a wrong printed total is caught)
 - **Duplicate detection** — exact (file hash, issuer + ATCUD, issuer + number) and fuzzy (supplier + amount + date window) for documents without a QR code
 - **Anomaly flags** — invalid NIF, future date, amount far outside supplier history (robust z-score on log amounts), unknown supplier
-- **Human review queue** — side-by-side page view with highlighted discrepancies, QR-vs-LLM table, corrections, approve/reject
+- **Review website** (Portuguese, server-rendered, no build step) — sign-in with accounts; dashboard; invoice list with filters and export; the invoice page shows the document with every value that matches the QR code ticked and every mismatch outlined, each failed check explained in plain Portuguese, corrections with one-click "use the QR value", and a history of who approved or rejected what; a review queue that moves straight to the next invoice; drag-and-drop upload with live progress
 - **Export** — CSV, JSON and an HMAC-signed webhook (with retries and delivery log) for ERP integration
 
 ---
@@ -59,7 +59,7 @@ flowchart LR
     V -->|discrepancy| R[Review queue]
     A --> DB[(PostgreSQL)]
     R --> DB
-    DB --> UI[Streamlit review UI]
+    DB --> UI[Review website<br/>FastAPI + Jinja2]
     DB --> EX[Export: CSV / JSON / webhook]
 ```
 
@@ -76,7 +76,7 @@ flowchart LR
 | Extraction | Claude via the Anthropic SDK structured outputs, or a local model via Ollama / `mlx_lm.server` (provider-agnostic interface) |
 | Fine-tuning | mlx-lm LoRA on Qwen3-1.7B (4-bit), trained on synthetic invoices and on the system's own approved invoices |
 | Database | PostgreSQL 17, SQLAlchemy 2, Alembic |
-| Frontend | Streamlit (MVP) → React (later) |
+| Website | Server-rendered pages on the same FastAPI app (Jinja2, a little plain JavaScript, no build step), session sign-in |
 | Infra | Docker Compose, Caddy, GitHub Actions |
 | Testing | pytest, hypothesis (property-based tests for validators) |
 | Tooling | uv, ruff, mypy (strict) |
@@ -117,7 +117,7 @@ fatura-lens/
 │   └── anomalies.py
 ├── db/
 │   └── migrations/       # Alembic
-├── ui/                   # Streamlit app
+├── web/                  # review website: pages, templates, static files, accounts
 ├── eval/
 │   ├── generator/        # synthetic invoice generator (with ground truth)
 │   ├── run_eval.py       # computes metrics
@@ -146,8 +146,10 @@ cp .env.example .env          # add your LLM API key
 docker compose up --build
 ```
 
+- Website: http://localhost:8000 (the first visit asks you to create the first account)
 - API docs: http://localhost:8000/docs
-- UI: http://localhost:8501
+
+More accounts: `make user EMAIL=ana@empresa.pt NAME="Ana Silva"`. If another Postgres already uses port 5432, set `DB_PORT=5433` in `.env`.
 
 **Offline demo (no API key):** generate synthetic invoices and run with the fake provider, which returns the generator's ground truth for each document:
 
@@ -169,12 +171,11 @@ docker compose exec api python -m eval.run_eval
 
 ```bash
 brew install uv zbar            # Debian/Ubuntu: apt install libzbar0
-uv sync --group parsing --group ui
+uv sync --group parsing
 docker compose up -d db redis
 uv run alembic upgrade head
-uv run uvicorn api.main:app --reload
+uv run uvicorn api.main:app --reload   # website and API on http://localhost:8000
 uv run python -m worker.main
-uv run streamlit run ui/app.py
 make lint typecheck test-all    # ruff, mypy --strict, pytest
 ```
 
@@ -290,7 +291,7 @@ The system labels its own training data: every auto-approved invoice passed the 
   - [x] Evaluation script + metrics table above
   - [x] Local fine-tuned model (Qwen3-1.7B LoRA): zero cost per invoice; Claude run pending an API key
 - [ ] **Product**
-  - [x] Review UI with highlighted discrepancies
+  - [x] Review website with accounts, highlighted discrepancies and plain-Portuguese explanations
   - [x] CSV / JSON / webhook export
   - [ ] Cloud deployment + demo video (deployment files ready: [docs/deploy.md](docs/deploy.md))
 

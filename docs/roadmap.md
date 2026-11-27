@@ -4,14 +4,14 @@ Notes for the next round of changes: what is weak today, how the review UI could
 
 Each item gives the reason, where to start in the code, and what "done" looks like. Tick the boxes as items land.
 
-_State on 2026-11-27: every README phase is built, CI is green, and the local fine-tuned model is the default free setup. Nothing has been tested yet on real invoices, the Claude evaluation has not been run, and the app is not deployed in the cloud._
+_State on 2026-11-27: every README phase is built, the review website replaced the Streamlit prototype, CI is green, and the local fine-tuned model is the default free setup. Nothing has been tested yet on real invoices, the Claude evaluation has not been run, and the app is not deployed in the cloud._
 
 ---
 
 ## Suggested order
 
 1. [Docling parses differently in Docker](#docling-parses-differently-in-docker): this blocks a trustworthy cloud deploy.
-2. [UI quick wins](#quick-wins): an afternoon of work, and the app feels finished.
+2. [Website next steps](#next-steps): correcting line items and bulk actions.
 3. [Supplier-name check](#supplier-name-check): the last known way a wrong value gets auto-approved.
 4. [Run the local model outside Apple Silicon](#run-the-fine-tuned-model-outside-apple-silicon), then the [cloud deploy](#cloud-deploy-and-demo).
 5. [Local-first with Claude as fallback](#local-first-claude-as-fallback): only after the Claude evaluation has been run.
@@ -41,7 +41,7 @@ _State on 2026-11-27: every README phase is built, CI is green, and the local fi
 - Install fonts in the image (`fonts-dejavu`, `fonts-liberation`).
 - Check whether `docling-tools models download` in the `Dockerfile` makes Docker use different models (the container also has `docling-layout-heron-onnx`).
 
-**Workaround until then:** run the worker natively with `make worker-local`, and start compose without its worker (`docker compose up -d db redis api ui`).
+**Workaround until then:** run the worker natively with `make worker-local`, and start compose without its worker (`docker compose up -d db redis api`).
 
 **Done when:** the ATCUD line survives in Docker on the same sample, and a Docker-side evaluation subset is in the README.
 
@@ -90,58 +90,33 @@ _State on 2026-11-27: every README phase is built, CI is green, and the local fi
 
 ---
 
-## Frontend (review UI)
+## Frontend (review website)
 
-**Today.** The UI is Streamlit (`ui/app.py`, `ui/views/`). It talks only to the API (`ui/client.py`) and has four pages:
-- **Painel**: counts per status, auto-approval rate, cost, latest invoices.
-- **Fila de revisão**: page image with the failing values highlighted, QR-vs-LLM table, header corrections, approve/reject.
-- **Faturas**: filter, search, detail, reprocess, CSV/JSON export.
-- **Carregar**: multi-file upload.
+**Today.** The Streamlit prototype was replaced by a server-rendered website on the same
+FastAPI app (`web/`: Jinja2 templates, one stylesheet, a little plain JavaScript, no build
+step). Pages, in Portuguese:
+- **Entrar / Criar a primeira conta**: accounts with scrypt-hashed passwords, signed session cookie, CSRF tokens on every form, sign-in throttling. More accounts: `python -m web.users`.
+- **Painel**: totals, auto-approval rate, value approved, invoices per day (last 30 days), why invoices go to review, the queue and the latest invoices.
+- **Faturas**: tabs per status, search, date filter, pagination, CSV/JSON export.
+- **Fatura**: the document with each value that matches the QR code ticked and each mismatch outlined (click a field or a problem to find it on the page), failed checks explained in plain Portuguese, QR code vs value read, corrections with "use the QR value", line items, VAT summary, history (who approved or rejected, when, with notes), technical details.
+- **Revisão**: the queue; after each decision the next invoice opens.
+- **Carregar**: drag and drop, live progress until each invoice is decided.
 
-### Quick wins
+Already done from the previous list: Portuguese everywhere, live progress after upload, readable check names, jump to the next queue item, empty states, click a field to see it on the page, explain auto-approvals, accessibility basics (text labels next to every colour, keyboard focus, reduced motion, dark mode).
 
-- [ ] **Portuguese everywhere.** The status filter shows Streamlit's default "Choose options". Give it a placeholder:
-  ```python
-  st.multiselect(..., placeholder="Todos os estados")
-  ```
-  (`ui/views/invoices.py`)
-- [ ] **Hide the Streamlit "Deploy" button and developer menu.** Add `.streamlit/config.toml`:
-  ```toml
-  [client]
-  toolbarMode = "minimal"
-  ```
-- [ ] **Live progress after upload.** The upload page shows "Pendente" until you refresh. Poll the new invoices with `st.fragment(run_every=2)` until they leave `pending`/`processing`, then link straight to each result.
-- [ ] **Readable check names.** The review shows raw names such as `cross.gross_total` and `arith.net_plus_tax`. Map each one to a short Portuguese sentence ("O total impresso é diferente do total do QR") with a hint on what to look at. Keep the raw name in a tooltip for debugging.
-- [ ] **Faster queue.** After approve/reject, jump to the next invoice in the queue. Remember the reviewer's name across sessions (today it lives only in `st.session_state`).
-- [ ] **Empty states.** Show a friendly message and a link to "Carregar" when the queue or the list is empty.
+### Next steps
 
-### Review experience
-
-- [ ] **Click a field, see it on the page.** Highlight the matching box for any field, not only the failing ones. `ui/highlight.py` already finds boxes for a value.
-- [ ] **Correct line items, not just the header.** `CORRECTABLE` in `ui/views/review.py` covers header fields only. Use `st.data_editor` for the lines and the VAT summary, and send them in the review payload. The API and `review_tasks` need to accept them.
-- [ ] **Explain auto-approvals.** On an auto-approved invoice, show the list of checks that passed, so a user can trust (or challenge) the decision.
+- [ ] **Correct line items, not just the header.** The decision form covers header fields only. Make the line and VAT tables editable and send them with the decision; the API (`api/routes/review.py`) and `review_tasks` need to accept them.
 - [ ] **Bulk actions.** Reject or approve several duplicates at once from the queue.
-- [ ] **Accessibility.** Status is shown mostly by colour (red highlights, icons). Add text labels to the highlights, check contrast in light and dark themes, and make sure every action is reachable by keyboard.
+- [ ] **Account management in the website.** Today accounts are created with `python -m web.users`. Add an admin page (invite, disable, reset password) and roles (reviewer, admin).
+- [ ] **Keyboard shortcuts in the queue** (approve, reject, skip), with a visible list of them.
+- [ ] **Supplier pages.** All invoices of one NIF, its usual amounts, and the name history (ties in with the [supplier-name check](#supplier-name-check)).
+- [ ] **Browser tests.** The pages are covered by `TestClient` tests (`tests/web/`); add a few Playwright runs for the JavaScript parts (marks, upload progress).
 
 ### Dashboard
 
-- [ ] Trends over time: invoices per day, weekly auto-approval rate, review backlog and its age.
 - [ ] Spend per supplier and per VAT rate, for a chosen period.
-- [ ] Pipeline health: parsing and LLM latency (p50/p95), failures, and the checks that fail most often.
-
-### When to leave Streamlit
-
-Streamlit is right for a single reviewer and a demo. Consider a dedicated frontend once you need any of these:
-- login and roles;
-- several users reviewing at once;
-- a mobile-friendly upload;
-- pages that must stay fast with thousands of invoices (Streamlit re-runs the whole script on every interaction).
-
-**Options:**
-- server-rendered pages with HTMX on the existing FastAPI app (small, no build step);
-- a React/Next.js app on the same API.
-
-The API already covers everything the UI does, so this is a frontend-only change.
+- [ ] Pipeline health: parsing and LLM latency (p50/p95) and failures.
 
 ---
 
@@ -163,7 +138,7 @@ The match key is supplier NIF + ATCUD, falling back to NIF + number + date + tot
 
 - [ ] **E-mail inbox ingestion.** Poll an IMAP mailbox (or a Gmail label) and upload the PDF and image attachments. Store the message id so the same mail is not processed twice.
 - [ ] **Watched folder or cloud drive.** Process new files that appear in a folder (local, Google Drive, Dropbox).
-- [ ] **Phone photo.** `st.camera_input` on the upload page is enough for a first version. A small PWA would come later.
+- [ ] **Phone photo.** Add `capture="environment"` to the upload input so phones open the camera; a small PWA would come later.
 - [ ] **Several invoices in one PDF.** Split pages into documents when a PDF has more than one QR code.
 
 ### More validation
@@ -206,6 +181,5 @@ The match key is supplier NIF + ATCUD, falling back to NIF + number + date + tot
 ## Housekeeping
 
 - [ ] **Slimmer worker image.** It is about 5.4 GB, mostly CPU torch and the Docling models. Check whether Docling can run its models on ONNX Runtime alone.
-- [ ] **UI smoke tests.** Today only `ui/highlight.py` is tested. Add `streamlit.testing.v1.AppTest` tests that render each page against a stub API.
 - [ ] **Local database reset.** The local database still holds test invoices from development. `docker compose down -v` wipes it, but it deletes every invoice in the volume.
 - [ ] **Training checkpoints.** `models/` keeps about 400 MB of intermediate training checkpoints (`0000100_adapters.safetensors` …). Only `adapters.safetensors` and `adapter_config.json` are needed.
