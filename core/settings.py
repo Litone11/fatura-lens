@@ -1,0 +1,49 @@
+"""Application settings, read from environment variables (and ``.env`` in development)."""
+
+from __future__ import annotations
+
+import functools
+from pathlib import Path
+from typing import Literal
+
+from pydantic import SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+Effort = Literal["low", "medium", "high", "xhigh", "max"]
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_ignore_empty=True, extra="ignore")
+
+    # Infrastructure
+    database_url: str = "postgresql+psycopg://fatura:fatura@localhost:5432/fatura"
+    redis_url: str = "redis://localhost:6379/0"
+    storage_dir: Path = Path("storage")
+    queue_name: str = "invoices"
+
+    # LLM extraction
+    llm_provider: Literal["anthropic", "fake"] = "anthropic"
+    llm_model: str = "claude-opus-5-5"
+    llm_effort: Effort = "low"
+    llm_max_retries: int = 2
+    llm_max_tokens: int = 16000
+    anthropic_api_key: SecretStr | None = None
+
+    # Validation / reference data
+    validation_config: Path = Path("config/validation.yaml")
+    vat_rates_config: Path = Path("config/vat_rates.yaml")
+    llm_pricing_config: Path = Path("config/llm_pricing.yaml")
+
+    # API / UI
+    api_key: SecretStr | None = None
+    api_url: str = "http://localhost:8000"
+    max_upload_mb: int = 20
+
+    # ERP webhook
+    webhook_url: str | None = None
+    webhook_secret: SecretStr | None = None
+
+
+@functools.cache
+def get_settings() -> Settings:
+    return Settings()

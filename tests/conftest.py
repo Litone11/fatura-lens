@@ -1,0 +1,65 @@
+"""Shared fixtures. Database tests use a throw-away ``<db>_test`` database on the server
+pointed to by ``TEST_DATABASE_URL`` (or ``DATABASE_URL``) and are skipped if it is down."""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Iterator
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import Engine, create_engine, text
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import Session
+
+from core.settings import get_settings
+
+
+def alembic_config(url: str) -> Config:
+    cfg = Config("alembic.ini")
+    cfg.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
+    cfg.attributes["configure_logger"] = False
+    return cfg
+
+
+@pytest.fixture(scope="session")
+def pg_url() -> Iterator[str]:
+    base = make_url(os.environ.get("TEST_DATABASE_URL") or get_settings().database_url)
+    test_name = f"{base.database}_test"
+    admin = create_engine(base, isolation_level="AUTOCOMMIT", connect_args={"connect_timeout": 2})
+    try:
+        with admin.connect() as conn:
+            conn.execute(text(f'DROP DATABASE IF EXISTS "{test_name}" WITH (FORCE)'))
+            conn.execute(text(f'CREATE DATABASE "{test_name}"'))
+    except OperationalError:
+        admin.dispose()
+        pytest.skip("PostgreSQL not reachable")
+    url = base.set(database=test_name).render_as_string(hide_password=False)
+    yield url
+    with admin.connect() as conn:
+        conn.execute(text(f'DROP DATABASE IF EXISTS "{test_name}" WITH (FORCE)'))
+    admin.dispose()
+
+
+@pytest.fixture(scope="session")
+def migrated_engine(pg_url: str) -> Iterator[Engine]:
+    command.upgrade(alembic_config(pg_url), "head")
+    engine = create_engine(pg_url)
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture
+def db_session(migrated_engine: Engine) -> Iterator[Session]:
+    """A session whose work is rolled back at the end of each test."""
+    connection = migrated_engine.connect()
+    transaction = connection.begin()
+    session = Session(bind=connection, join_transaction_mode="create_savepoint")
+    try:
+        yield session
+    finally:
+        session.close()
+        transaction.rollback()
+        connection.close()
