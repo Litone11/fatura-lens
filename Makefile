@@ -1,6 +1,6 @@
 .PHONY: install fmt lint typecheck test test-all up down logs eval-data eval eval-real \
 	parse-cache finetune-data finetune fetch-adapter serve-local worker-local eval-local eval-data-ood \
-	user web
+	user web demo-data
 
 install:
 	uv sync
@@ -34,6 +34,10 @@ logs:
 # website account (asks for the password): make user EMAIL=ana@empresa.pt NAME="Ana Silva"
 user:
 	docker compose exec api python -m web.users add "$(EMAIL)" "$(NAME)"
+
+# fresh invoices for a live demo, named after the expected result: data/demo/
+demo-data:
+	uv run python -m eval.demo_set
 
 # API + website without Docker (needs Postgres and Redis): http://localhost:8000
 web:
